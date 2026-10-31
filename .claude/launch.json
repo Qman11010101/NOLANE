@@ -1,0 +1,16 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "chart-editor",
+      "runtimeExecutable": "node",
+      "runtimeArgs": [
+        "ChartEditor/server.mjs",
+        "--no-open",
+        "--port",
+        "5174"
+      ],
+      "port": 5174
+    }
+  ]
+}

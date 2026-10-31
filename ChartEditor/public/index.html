@@ -1,0 +1,382 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NOLANE 譜面エディタ</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="toolbar">
+    <div class="group">
+      <select id="chart-select" title="譜面"></select>
+      <button id="new-chart" title="新しい譜面を作る">新規</button>
+      <button id="reload" title="ファイルから読み直す">再読込</button>
+      <button id="save" class="primary" title="保存 (Ctrl+S)">保存</button>
+      <span id="dirty" class="dirty" hidden>未保存</span>
+    </div>
+    <div class="group">
+      <button id="play" class="play" title="再生 / 停止 (Space)">▶</button>
+      <span id="clock" class="clock">0:00.000</span>
+      <select id="rate" title="再生速度">
+        <option value="0.5">×0.5</option>
+        <option value="0.75">×0.75</option>
+        <option value="1" selected>×1</option>
+      </select>
+      <label class="check" title="ノーツの位置で打鍵音を鳴らす"><input type="checkbox" id="hitsound" checked>打鍵音</label>
+      <label class="slider" title="曲の音量">曲<input type="range" id="music-volume" min="0" max="1" step="0.05" value="0.4"></label>
+    </div>
+    <div class="group tools" id="tools">
+      <button data-tool="select" title="選択・移動 (1)">選択</button>
+      <button data-tool="tap" title="TAP を置く (2)">TAP</button>
+      <button data-tool="hold" title="HOLD を置く。上へドラッグで長さ (3)">HOLD</button>
+      <button data-tool="speed" title="速度変化を置く (4)">速度</button>
+    </div>
+    <div class="group">
+      <label class="field">分割
+        <input id="snap" type="number" min="1" max="1980" value="16" list="snap-list" title="グリッドの分割（1980 分まで。[ ] で切り替え）">分
+        <datalist id="snap-list">
+          <option value="4"></option><option value="8"></option><option value="12"></option><option value="16"></option>
+          <option value="24"></option><option value="32"></option><option value="48"></option><option value="64"></option>
+          <option value="96"></option><option value="128"></option><option value="192"></option><option value="256"></option>
+          <option value="384"></option><option value="512"></option><option value="768"></option><option value="1024"></option>
+          <option value="1536"></option><option value="1920"></option><option value="1980"></option>
+        </datalist>
+      </label>
+      <label class="slider" title="縦の拡大 (Ctrl+ホイール)">拡大<input type="range" id="zoom" min="80" max="1600" step="10" value="360"></label>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <main>
+    <div id="timeline-wrap" class="timeline-wrap">
+      <canvas id="timeline"></canvas>
+    </div>
+    <aside class="side">
+      <section class="preview">
+        <div class="preview-head">
+          <h2>ゲーム画面（再生位置）</h2>
+          <label class="field" title="プレビューのノーツの速さ（ゲームの既定は 4）">速さ<input id="hispeed" type="number" min="0.5" max="10" step="0.5" value="4"></label>
+          <label class="check" title="レーン記号を表示"><input type="checkbox" id="labels" checked>記号</label>
+          <button id="preview-size" title="右の欄を広げる">拡大</button>
+        </div>
+        <canvas id="stage"></canvas>
+      </section>
+
+      <nav class="tabs" id="tabs">
+        <button data-tab="notes">ノーツ</button>
+        <button data-tab="layout">レーンと演出</button>
+      </nav>
+
+      <div id="tab-layout" hidden>
+        <section>
+          <h2>レーンの数</h2>
+          <div class="row">
+            <label>専用キーの組（32 まで）</label>
+            <span class="stepper"><button id="set-remove" title="最後の組をなくす">−</button><b id="set-count">0</b><button id="set-add" title="組を足す（D F J K の4本）">＋</button></span>
+          </div>
+          <div class="row">
+            <label class="check" title="各組に d-n-0（S）と d-n-5（L）を置く"><input type="checkbox" id="set-extra">S・L のレーンも置く（d-n-0 / d-n-5）</label>
+          </div>
+          <div class="row">
+            <label for="any-count">任意キーレーン（256 まで）</label>
+            <span class="stepper"><button id="any-remove" title="最後の1本をなくす">−</button><input id="any-count" type="number" min="0" max="256" step="1"><button id="any-add" title="1本足す">＋</button></span>
+          </div>
+          <div class="row">
+            <label class="check" title="足したレーンを曲の最初は隠し、再生位置から下の「出し入れの長さ」で見せる"><input type="checkbox" id="lane-appear">足したレーンは再生位置から出す</label>
+          </div>
+          <p class="error" id="lane-error"></p>
+          <p class="note">足したレーンは標準の並び（専用キー）か画面中央（任意キー）に置く。ノーツのあるレーンはなくせない。なくすレーンだけを動かす行は消え、ほかのレーンも動かす行からは外れる。</p>
+        </section>
+        <section>
+          <h2>レーンを途中で出す・消す</h2>
+          <div class="row">
+            <label for="vis-targets">対象</label>
+            <input id="vis-targets" type="text" spellcheck="false" placeholder="空なら選んだノーツのレーン" title="レーンの名前・範囲かグループ名。空ならタイムラインで選んでいるノーツのレーン">
+          </div>
+          <div class="row">
+            <label for="vis-len">出し入れの長さ（16分の数）</label>
+            <input id="vis-len" type="number" min="0" step="1" value="4" title="見せる・隠すのにかける長さ。0 なら瞬時">
+          </div>
+          <div class="buttons">
+            <button id="vis-show" title="再生位置から対象を見せる。曲の最初から見えているレーンは、最初は隠す">再生位置から出す</button>
+            <button id="vis-hide" title="再生位置から対象を隠す">再生位置で消す</button>
+          </div>
+          <p class="error" id="vis-error"></p>
+          <p class="note">alpha の行を書く。「出す」は、再生位置より前に見え方の変化がないレーンなら曲の最初から隠す行（alpha 対象 0）も書く。タイムラインのレーンの列は、隠れている区間を斜線、半透明の区間を暗く示す。</p>
+        </section>
+        <section class="item-form">
+          <h2>行の編集 <span id="f-mode" class="mode"></span></h2>
+          <div class="ff">
+            <label for="f-kind">何をする行か</label>
+            <select id="f-kind">
+              <optgroup label="レーンを動かす">
+                <option value="pos">位置を動かす（pos）</option>
+                <option value="x">横だけ動かす（x）</option>
+                <option value="y">縦だけ動かす（y）</option>
+                <option value="rot">回す（rot）</option>
+                <option value="scale">大きさを変える（scale）</option>
+                <option value="sy">流れる向きを変える・上下反転（sy）</option>
+                <option value="alpha">見せる・隠す（alpha）</option>
+              </optgroup>
+              <optgroup label="ノーツの流れる速さ">
+                <option value="speed">流れる速さを変える・止める・逆走（speed）</option>
+              </optgroup>
+              <optgroup label="揺らす">
+                <option value="wave">なめらかに揺らす（wave）</option>
+                <option value="jitter">拍ごとに跳ねさせる（jitter）</option>
+              </optgroup>
+              <optgroup label="レーンの準備">
+                <option value="lane">レーンを宣言する（lane）</option>
+                <option value="group">グループを作る（group）</option>
+              </optgroup>
+            </select>
+            <p class="help" id="f-kind-help"></p>
+          </div>
+
+          <div class="ff" data-kinds="motion wave jitter speed">
+            <label for="f-targets">対象</label>
+            <input id="f-targets" type="text" spellcheck="false" placeholder="d-1..d-4 / a-1..a-12 / main">
+            <div class="inline">
+              <button id="f-use-selection" type="button" title="タイムラインで選んでいるノーツのレーンを対象にする">選んだノーツのレーン</button>
+              <select id="f-add-group" title="グループを対象に足す"><option value="">グループを足す…</option></select>
+            </div>
+            <p class="help" id="f-targets-info"></p>
+          </div>
+
+          <div class="ff" data-kinds="motion">
+            <label>いつ</label>
+            <div class="inline">
+              <label class="check"><input type="radio" name="f-when" value="initial" id="f-when-initial">曲の最初からこの値</label>
+              <label class="check"><input type="radio" name="f-when" value="timed" id="f-when-timed">途中で変える</label>
+            </div>
+          </div>
+
+          <div class="ff" data-kinds="timed wave jitter speed">
+            <label>始まり</label>
+            <div class="inline">
+              <input id="f-bar" type="number" min="0" step="1" title="小節（0 始まり）"><span>小節</span>
+              <input id="f-pos" type="number" min="0" max="15.999" step="1" title="小節の中の位置（16分の数、0〜15、小数も可）"><span>/16</span>
+              <button id="f-now" type="button" title="今の再生位置にする">再生位置</button>
+            </div>
+            <div data-kinds="timed wave jitter">
+              <label for="f-len">長さ（16分の数）</label>
+              <div class="inline"><input id="f-len" type="number" min="0" step="1"><span class="help" id="f-len-info"></span></div>
+            </div>
+          </div>
+
+          <div class="ff" data-kinds="timed">
+            <label for="f-ease">動き方（イージング）</label>
+            <div class="inline">
+              <select id="f-ease">
+                <option value="linear">一定の速さ（linear）</option>
+                <option value="smooth">ゆっくり始まりゆっくり止まる（smooth）</option>
+                <option value="sinein">だんだん速く・弱め（sinein）</option>
+                <option value="sineout">だんだん遅く・弱め（sineout）</option>
+                <option value="sineinout">両端ゆっくり・弱め（sineinout）</option>
+                <option value="quadin">だんだん速く（quadin）</option>
+                <option value="quadout">だんだん遅く（quadout）</option>
+                <option value="quadinout">両端ゆっくり（quadinout）</option>
+                <option value="cubicin">だんだん速く・強め（cubicin）</option>
+                <option value="cubicout">だんだん遅く・強め（cubicout）</option>
+                <option value="cubicinout">両端ゆっくり・強め（cubicinout）</option>
+                <option value="expoin">最後に一気に（expoin）</option>
+                <option value="expoout">最初に一気に（expoout）</option>
+                <option value="backin">少し戻ってから動く（backin）</option>
+                <option value="backout">行き過ぎて戻る（backout）</option>
+                <option value="elasticout">ばねのように揺れて止まる（elasticout）</option>
+              </select>
+              <canvas id="f-ease-curve" width="72" height="40" title="横が時間、縦が変化の進み具合"></canvas>
+            </div>
+          </div>
+
+          <div class="ff" data-kinds="wave jitter">
+            <label for="f-prop">揺らす値</label>
+            <select id="f-prop">
+              <option value="x">横位置（x）</option>
+              <option value="y">縦位置（y）</option>
+              <option value="rot">回転（rot）</option>
+              <option value="scale">大きさ（scale）</option>
+              <option value="sy">流れる向き（sy）</option>
+              <option value="alpha">見え方（alpha）</option>
+            </select>
+          </div>
+
+          <div class="ff" data-kinds="motion speed">
+            <label for="f-value1" id="f-value1-label">値</label>
+            <input id="f-value1" type="text" spellcheck="false">
+            <label for="f-value2" id="f-value2-label" data-kinds="pos">縦位置 Y</label>
+            <input id="f-value2" type="text" spellcheck="false" data-kinds="pos">
+            <p class="help" id="f-value-help"></p>
+          </div>
+
+          <div class="ff" data-kinds="wave jitter">
+            <label for="f-amp">揺れの大きさ（振幅）</label>
+            <input id="f-amp" type="text" spellcheck="false">
+            <p class="help">揺らす値と同じ単位。カンマ区切りで対象ごとに変えられる</p>
+            <label for="f-period" id="f-period-label">周期（16分の数）</label>
+            <div class="inline"><input id="f-period" type="number" min="0.001" step="1"><span class="help" id="f-period-info"></span></div>
+            <label for="f-fade">出し入れ（16分の数）</label>
+            <input id="f-fade" type="number" min="0" step="1">
+            <p class="help">始めと終わりで揺れをなめらかに出し入れする長さ。0 ならいきなり揺れる</p>
+          </div>
+
+          <div class="ff" data-kinds="wave">
+            <label for="f-phase">ずらし（度）</label>
+            <input id="f-phase" type="number" step="15">
+            <p class="help">波の始まりをずらす。90 で 1/4 周期、180 で逆向き</p>
+            <label for="f-step">1本ごとのずらし（度）</label>
+            <input id="f-step" type="number" step="15">
+            <p class="help">対象の並び順に足すずらし。90 なら隣のレーンと 1/4 周期ずれて波打つ</p>
+            <label for="f-shape">波の形</label>
+            <select id="f-shape">
+              <option value="sin">なめらかな波（sin）</option>
+              <option value="pulse">拍の頭で跳ねてすぐ戻る（pulse）</option>
+            </select>
+          </div>
+
+          <div class="ff" data-kinds="jitter">
+            <label for="f-seed">跳び方の番号（seed）</label>
+            <input id="f-seed" type="number" step="1">
+            <p class="help">番号を変えると別の跳び方になる。同じ対象の x と y を跳ばすときは 0 と 10 のように離す</p>
+          </div>
+
+          <div class="ff" data-kinds="lane">
+            <label for="f-lanes">宣言するレーン</label>
+            <input id="f-lanes" type="text" spellcheck="false" placeholder="d-1..d-4 / a-1..a-24">
+            <p class="help">d-&lt;組&gt;-&lt;キー&gt;（キー 1〜4 が D F J K、0 と 5 が S と L）、a-&lt;番号&gt;（任意キー）。範囲は ..、列挙は ,</p>
+            <label for="f-width">幅</label>
+            <input id="f-width" type="number" min="0.1" step="0.1" placeholder="1.4">
+          </div>
+
+          <div class="ff" data-kinds="group">
+            <label for="f-gname">グループ名</label>
+            <input id="f-gname" type="text" spellcheck="false" placeholder="main">
+            <p class="help">英字で始まる2文字以上。グループを動かすと、入っているレーンがまとめて動く</p>
+            <label for="f-members">入れるレーン</label>
+            <input id="f-members" type="text" spellcheck="false" placeholder="d-1..d-4">
+            <label for="f-parent">親グループ</label>
+            <select id="f-parent"><option value="">なし</option></select>
+          </div>
+
+          <div class="line-preview">
+            <span class="help">譜面に書かれる行</span>
+            <code id="f-line"></code>
+          </div>
+          <p id="item-error" class="error"></p>
+          <div class="buttons">
+            <button id="item-apply" class="primary" title="選んだ行をこの内容に置き換える (Enter)">反映</button>
+            <button id="item-add" title="新しい行として足す (Ctrl+Enter)">新しい行として追加</button>
+            <button id="item-delete" class="danger" title="選んだ行を消す">削除</button>
+            <button id="item-new" title="選択を外し、再生位置で新しい行を書き始める">新規</button>
+          </div>
+          <details class="raw">
+            <summary>テキストで直接書く</summary>
+            <textarea id="item-text" rows="3" spellcheck="false" placeholder="lane / group / x y rot scale sy alpha pos / wave / jitter の行"></textarea>
+            <p class="note">書式は Docs/ChartFormat.md。ここを書き換えると上の欄にも反映される。</p>
+          </details>
+          <p class="note">タイムライン右端の「演出」の列では、時刻のある行をドラッグで動かし、上端で長さを変えられる。</p>
+        </section>
+        <section>
+          <h2 class="list-head">行の一覧 <label class="check"><input type="checkbox" id="item-near">再生位置の前後だけ</label></h2>
+          <ol id="item-list" class="item-list"></ol>
+        </section>
+      </div>
+
+      <div id="tab-notes">
+      <section>
+        <h2>譜面</h2>
+        <div class="row"><label for="title">曲名</label><input id="title" type="text" title="曲選択に出す名前（title 行）"></div>
+        <div class="row"><label for="music">音声</label><select id="music" title="Assets/Resources/Music の音声（music 行）"></select></div>
+        <div class="row"><label for="bpm">BPM</label><input id="bpm" type="number" step="0.01" min="1"></div>
+        <div class="row"><label for="offset">offset（秒）</label><input id="offset" type="number" step="0.001"></div>
+        <p class="note" id="music-info"></p>
+      </section>
+
+      <section>
+        <h2>置くノーツ</h2>
+        <div class="row"><label for="combo">コンボ増加量</label><input id="combo" type="number" min="0" step="1" value="1"></div>
+        <div class="row"><label for="speed-mult">速度の倍率</label><input id="speed-mult" type="number" step="0.05" value="1" title="1 が普通、0 で停止、負の数で逆走"></div>
+      </section>
+
+      <section id="selection-panel">
+        <h2>選択中 <span id="selection-count">0</span></h2>
+        <div class="row">
+          <label for="sel-kind">種類</label>
+          <select id="sel-kind">
+            <option value="">—</option>
+            <option value="tap">TAP</option>
+            <option value="hold">HOLD</option>
+          </select>
+        </div>
+        <div class="row"><label for="sel-length">長さ（<span id="sel-length-unit">16分</span>）</label><input id="sel-length" type="number" min="1" step="1"></div>
+        <div class="row"><label for="sel-combo">コンボ増加量</label><input id="sel-combo" type="number" min="0" step="1"></div>
+        <div class="row"><label for="sel-speed">速度の倍率</label><input id="sel-speed" type="number" step="0.05" title="1 が普通、0 で停止、負の数で逆走"></div>
+        <div class="row"><label for="sel-speed-targets">速度の対象</label><input id="sel-speed-targets" type="text" spellcheck="false" placeholder="空なら全レーン" title="レーンの名前・範囲かグループ名。空なら全レーン"></div>
+        <div class="buttons">
+          <button id="sel-mirror" title="専用キーを左右反転 (M)">左右反転</button>
+          <button id="sel-delete" class="danger" title="削除 (Delete)">削除</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>統計</h2>
+        <dl class="stats" id="stats"></dl>
+      </section>
+
+      <section>
+        <h2>操作</h2>
+        <dl class="help">
+          <dt>クリック</dt><dd>ノーツを置く / 選ぶ</dd>
+          <dt>ドラッグ</dt><dd>移動。HOLD の上端で長さ</dd>
+          <dt>右クリック</dt><dd>削除</dd>
+          <dt>右端の列</dt><dd>速度変化を置く / 選ぶ（0 で停止）</dd>
+          <dt>左端の列</dt><dd>クリックで再生位置へ</dd>
+          <dt>ホイール</dt><dd>スクロール（Ctrl で拡大）</dd>
+          <dt>Space</dt><dd>再生 / 停止</dd>
+          <dt>Enter</dt><dd>停止して再生前の位置へ</dd>
+          <dt>1〜4</dt><dd>ツール切り替え</dd>
+          <dt>[ ]</dt><dd>分割を変える（欄に直接入れれば 1980 分まで）</dd>
+          <dt>↑ ↓</dt><dd>1分割ずつ移動（PageUp/Down で1小節）</dd>
+          <dt>Ctrl+↑↓←→</dt><dd>選択を動かす</dd>
+          <dt>Ctrl+Z / Y</dt><dd>元に戻す / やり直す</dd>
+          <dt>Ctrl+C / X / V</dt><dd>コピー / 切り取り / 貼り付け</dd>
+          <dt>Ctrl+A</dt><dd>すべて選択</dd>
+          <dt>Shift+ドラッグ</dt><dd>範囲選択に追加</dd>
+        </dl>
+      </section>
+      </div>
+    </aside>
+  </main>
+
+  <footer id="status" class="status"></footer>
+
+  <script type="module" src="app.js"></script>
+  <dialog id="new-dialog">
+    <form id="new-form" method="dialog">
+      <h2>新しい譜面</h2>
+      <div class="row">
+        <label for="new-mode">曲</label>
+        <select id="new-mode">
+          <option value="existing">今ある曲の譜面を作る</option>
+          <option value="upload">新しい曲（音声ファイルを取り込む）</option>
+        </select>
+      </div>
+      <div class="row" id="new-existing-row"><label for="new-music">音声</label><select id="new-music"></select></div>
+      <div class="row" id="new-file-row"><label for="new-file">音声ファイル</label><input id="new-file" type="file" accept=".wav,.ogg,.mp3"></div>
+      <div class="row" id="new-music-name-row"><label for="new-music-name">音声の名前</label><input id="new-music-name" type="text" title="Assets/Resources/Music/<名前> として置く"></div>
+      <div class="row"><label for="new-title">曲名</label><input id="new-title" type="text"></div>
+      <div class="row"><label for="new-name">譜面ファイル名</label><input id="new-name" type="text" title="Assets/Resources/Charts/<名前>.txt"></div>
+      <div class="row"><label for="new-bpm">BPM</label><input id="new-bpm" type="number" step="0.01" min="1"></div>
+      <div class="row"><label for="new-offset">offset（秒）</label><input id="new-offset" type="number" step="0.001"></div>
+      <p class="note">取り込んだ音声は Assets/Resources/Music に、譜面は Assets/Resources/Charts に置く。ゲームの曲選択には Unity に戻ったときに読み込まれる。</p>
+      <p class="error" id="new-error"></p>
+      <div class="buttons dialog-buttons">
+        <button value="cancel" formnovalidate>やめる</button>
+        <button id="new-create" class="primary" value="create">作る</button>
+      </div>
+    </form>
+  </dialog>
+</body>
+</html>

@@ -1,0 +1,229 @@
+:root {
+  --bg: #121318;
+  --panel: #1b1d24;
+  --panel-2: #23262f;
+  --line: #30343f;
+  --text: #e6e8ee;
+  --muted: #9097a6;
+  --accent: #4fc3f7;
+  --danger: #ef5350;
+  --warn: #ffb74d;
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+
+html, body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.4 "Segoe UI", "Yu Gothic UI", "Hiragino Sans", sans-serif;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+button, select, input {
+  font: inherit;
+  color: var(--text);
+  background: var(--panel-2);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 3px 8px;
+}
+
+button { cursor: pointer; }
+button:hover { border-color: var(--muted); }
+button:disabled { opacity: 0.4; cursor: default; }
+button.primary { background: #1f4f68; border-color: #2f7aa0; }
+button.danger { background: #5a2323; border-color: #8a3434; }
+button.active { background: var(--accent); border-color: var(--accent); color: #0b1a22; font-weight: 600; }
+input[type="number"] { width: 90px; }
+input[type="range"] { padding: 0; width: 90px; vertical-align: middle; }
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  align-items: center;
+  padding: 6px 10px;
+  background: var(--panel);
+  border-bottom: 1px solid var(--line);
+}
+
+.group { display: flex; gap: 6px; align-items: center; }
+.tools button { min-width: 48px; }
+.play { width: 36px; }
+.clock { font-variant-numeric: tabular-nums; min-width: 72px; color: var(--muted); }
+.check, .slider, .field { display: flex; gap: 4px; align-items: center; color: var(--muted); }
+.dirty { color: var(--warn); font-weight: 600; }
+
+.banner {
+  padding: 6px 12px;
+  background: #4a2a12;
+  border-bottom: 1px solid #7a4a22;
+  white-space: pre-wrap;
+}
+.banner.error { background: #4a1616; border-color: #7a2a2a; }
+
+main {
+  flex: 1;
+  display: flex;
+  min-height: 0;
+}
+
+.timeline-wrap {
+  flex: 1;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+
+#timeline {
+  display: block;
+  cursor: crosshair;
+}
+
+.side {
+  width: 340px;
+  flex-shrink: 0;
+  overflow-y: auto;
+  background: var(--panel);
+  border-left: 1px solid var(--line);
+  padding: 4px 12px 12px;
+}
+
+.side section { border-bottom: 1px solid var(--line); padding: 8px 0; }
+.side section:last-child { border-bottom: 0; }
+.side h2 { font-size: 12px; margin: 0 0 6px; color: var(--muted); font-weight: 600; letter-spacing: 0.04em; }
+.row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
+.row label { color: var(--muted); }
+.buttons { display: flex; gap: 6px; margin-top: 8px; }
+.note { color: var(--muted); margin: 6px 0 0; font-size: 12px; word-break: break-all; }
+#selection-panel.empty .row, #selection-panel.empty .buttons { opacity: 0.35; pointer-events: none; }
+
+dl { margin: 0; display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; }
+dt { color: var(--muted); }
+dd { margin: 0; font-variant-numeric: tabular-nums; }
+.stats dd.warn { color: var(--danger); font-weight: 600; }
+.help { font-size: 12px; }
+.help dt { color: var(--text); white-space: nowrap; }
+.help dd { color: var(--muted); }
+
+body.wide-side .side { width: 640px; }
+
+.preview-head { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.preview-head h2 { margin: 0; flex: 1; }
+.preview-head input[type="number"] { width: 52px; }
+#stage {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+
+.tabs { display: flex; gap: 4px; padding-top: 8px; border-bottom: 1px solid var(--line); }
+.tabs button { border-radius: 4px 4px 0 0; border-bottom: 0; }
+.tabs button.active { background: var(--panel); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+
+#item-text {
+  width: 100%;
+  font: 12px/1.4 Consolas, "BIZ UDGothic", monospace;
+  color: var(--text);
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  padding: 4px 6px;
+  resize: vertical;
+}
+.error { color: var(--danger); margin: 4px 0 0; font-size: 12px; min-height: 1em; }
+.buttons select { flex: 1; min-width: 0; }
+.list-head { display: flex; justify-content: space-between; align-items: center; }
+.list-head .check { font-weight: normal; letter-spacing: 0; }
+
+.item-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 420px;
+  overflow-y: auto;
+  font: 11px/1.5 Consolas, "BIZ UDGothic", monospace;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+}
+.item-list li {
+  padding: 1px 6px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  color: var(--muted);
+  border-left: 3px solid transparent;
+}
+.item-list li:hover { background: var(--panel-2); color: var(--text); }
+.item-list li.active { color: var(--text); border-left-color: #ba68c8; }
+.item-list li.selected { background: #1f4f68; color: #fff; }
+
+#snap { width: 64px; }
+.stepper { display: flex; align-items: center; gap: 4px; }
+.stepper button { width: 26px; padding: 2px 0; }
+.stepper b { min-width: 28px; text-align: center; }
+.stepper input[type="number"] { width: 56px; }
+#title, .row select#music { width: 170px; }
+
+dialog {
+  width: min(480px, calc(100vw - 32px));
+  color: var(--text);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 16px 20px;
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+dialog h2 { margin: 0 0 12px; font-size: 15px; }
+dialog .row input[type="text"], dialog .row select, dialog .row input[type="file"] { width: 260px; }
+dialog .row [hidden] { display: none; }
+.row[hidden] { display: none; }
+.dialog-buttons { justify-content: flex-end; }
+
+.item-form .ff { margin: 8px 0; padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+.item-form .ff > label:not(.check) { display: block; color: var(--muted); margin: 6px 0 2px; }
+.item-form .ff input[type="text"], .item-form .ff select { width: 100%; }
+.item-form .ff input[type="number"] { width: 72px; }
+.item-form .inline { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+.item-form .inline select { width: auto; flex: 1; min-width: 0; }
+.item-form .help { color: var(--muted); font-size: 11px; margin: 3px 0 0; line-height: 1.45; }
+.item-form .mode { color: var(--accent); font-weight: normal; letter-spacing: 0; }
+.item-form [hidden] { display: none !important; }
+#f-ease-curve { background: var(--bg); border-radius: 3px; flex: none; }
+.line-preview { margin: 8px 0 4px; }
+.line-preview code {
+  display: block;
+  margin-top: 2px;
+  padding: 4px 6px;
+  font: 11px/1.5 Consolas, "BIZ UDGothic", monospace;
+  background: var(--bg);
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  word-break: break-all;
+  min-height: 1.5em;
+}
+details.raw { margin-top: 8px; }
+details.raw summary { cursor: pointer; color: var(--muted); }
+
+.status {
+  padding: 3px 10px;
+  background: var(--panel);
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-height: 24px;
+}

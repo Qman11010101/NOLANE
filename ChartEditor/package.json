@@ -1,0 +1,14 @@
+{
+  "name": "nolane-chart-editor",
+  "version": "0.1.0",
+  "private": true,
+  "description": "NOLANE の譜面エディタ（Unity 本体とは別に動くローカルアプリ）",
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "test": "node --test test/*.test.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}
