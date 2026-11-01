@@ -1,3 +1,6 @@
+# Text files always use LF, regardless of core.autocrlf
+* text=auto eol=lf
+
 # Audio
 *.wav filter=lfs diff=lfs merge=lfs -text
 *.mp3 filter=lfs diff=lfs merge=lfs -text
