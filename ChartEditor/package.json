@@ -2,13 +2,41 @@
   "name": "nolane-chart-editor",
   "version": "0.1.0",
   "private": true,
-  "description": "NOLANE の譜面エディタ（Unity 本体とは別に動くローカルアプリ）",
+  "description": "NOLANE の譜面エディタ（Unity 本体とは別に動くデスクトップアプリ）",
+  "author": "NOLANE",
   "type": "module",
+  "main": "main.mjs",
+  "productName": "NOLANE Chart Editor",
   "scripts": {
-    "start": "node server.mjs",
+    "start": "electron .",
+    "serve": "node server.mjs",
+    "dist": "electron-builder --win",
     "test": "node --test test/*.test.mjs"
+  },
+  "build": {
+    "appId": "com.nolane.charteditor",
+    "files": [
+      "main.mjs",
+      "server.mjs",
+      "project-paths.mjs",
+      "public/**"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "build/icon.ico"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "NOLANE 譜面エディタ"
+    }
   },
   "engines": {
     "node": ">=20"
+  },
+  "devDependencies": {
+    "electron": "^45.2.1",
+    "electron-builder": "^26.18.0"
   }
 }

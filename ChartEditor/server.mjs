@@ -1,4 +1,5 @@
 // NOLANE 譜面エディタのローカルサーバー。外部パッケージなしで動く。
+// デスクトップアプリ（main.mjs）が startServer で動かす。開発用に単体でも動かせる。
 //   node server.mjs [--port 5174] [--resources <Assets/Resources のパス>] [--no-open]
 // 譜面は <resources>/Charts/*.txt、曲は譜面の music 行が指す <resources>/Music/<名前>.wav などを使う。
 // 上書き保存の前に元のファイルを backups/ に残す。
@@ -13,18 +14,9 @@ import { fileURLToPath } from 'node:url';
 import { DEFAULT_DIFFICULTY, parseDifficulty, parseLevel } from './public/common.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const args = process.argv.slice(2);
-const option = (name, fallback) => {
-  const i = args.indexOf(name);
-  return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
-};
-
-const port = Number(option('--port', process.env.PORT ?? 5174));
-const resources = resolve(option('--resources', join(here, '..', 'Assets', 'Resources')));
-const chartDir = join(resources, 'Charts');
-const musicDir = join(resources, 'Music');
 const publicDir = join(here, 'public');
-const backupDir = join(here, 'backups');
+// setFolders で決まる
+let resources, chartDir, musicDir, backupDir;
 const BackupsPerChart = 30;
 // 自動保存では、前のバックアップからこれだけ経っていなければバックアップを残さない
 const AutoBackupIntervalMs = 5 * 60 * 1000;
@@ -188,9 +180,13 @@ function notifyChange(name) {
   );
 }
 
+let chartWatcher = null;
+
 function watchCharts() {
+  chartWatcher?.close();
+  chartWatcher = null;
   try {
-    watch(chartDir, (_, file) => {
+    chartWatcher = watch(chartDir, (_, file) => {
       if (file && extname(file) === '.txt') notifyChange(file.slice(0, -4));
     }).on('error', (err) => console.error(`譜面フォルダを見張れません: ${err.message}`));
   } catch (err) {
@@ -274,31 +270,64 @@ const server = createServer(async (req, res) => {
   }
 });
 
-const address = `http://localhost:${port}/`;
-
-function openBrowser() {
-  if (args.includes('--no-open')) return;
-  const command = process.platform === 'win32' ? `start "" "${address}"` : process.platform === 'darwin' ? `open "${address}"` : `xdg-open "${address}"`;
-  exec(command);
+// 読み書きするフォルダを決める（動いている間に変えてもよい）
+export function setFolders(folders) {
+  resources = resolve(folders.resources);
+  chartDir = join(resources, 'Charts');
+  musicDir = join(resources, 'Music');
+  backupDir = resolve(folders.backups);
+  if (server.listening) watchCharts();
 }
 
-// ポートが使われているとき、それがこのエディタならブラウザで開くだけにする
-server.on('error', async (err) => {
-  if (err.code !== 'EADDRINUSE') throw err;
-  try {
-    const res = await fetch(`${address}api/charts`, { signal: AbortSignal.timeout(2000) });
-    if (!res.ok || !('charts' in (await res.json()))) throw new Error();
-    console.log(`NOLANE 譜面エディタはすでに起動しています: ${address}`);
-    openBrowser();
-  } catch {
-    console.error(`ポート ${port} は別のプログラムが使っています。--port で別の番号を指定してください（例: node server.mjs --port 5180）`);
-    process.exitCode = 1;
-  }
-});
+// 待ち受けを始めて、実際のポート番号を返す（port が 0 なら空いている番号になる）
+export function startServer(port, folders) {
+  setFolders(folders);
+  return new Promise((done, fail) => {
+    server.once('error', fail);
+    server.listen(port, '127.0.0.1', () => {
+      server.off('error', fail);
+      watchCharts();
+      done(server.address().port);
+    });
+  });
+}
 
-server.listen(port, '127.0.0.1', () => {
+async function runCommandLine() {
+  const args = process.argv.slice(2);
+  const option = (name, fallback) => {
+    const i = args.indexOf(name);
+    return i >= 0 && i + 1 < args.length ? args[i + 1] : fallback;
+  };
+  const port = Number(option('--port', process.env.PORT ?? 5174));
+  const address = `http://localhost:${port}/`;
+  const openBrowser = () => {
+    if (args.includes('--no-open')) return;
+    const command = process.platform === 'win32' ? `start "" "${address}"` : process.platform === 'darwin' ? `open "${address}"` : `xdg-open "${address}"`;
+    exec(command);
+  };
+
+  try {
+    await startServer(port, {
+      resources: option('--resources', join(here, '..', 'Assets', 'Resources')),
+      backups: join(here, 'backups'),
+    });
+  } catch (err) {
+    if (err.code !== 'EADDRINUSE') throw err;
+    // ポートが使われているとき、それがこのエディタならブラウザで開くだけにする
+    try {
+      const res = await fetch(`${address}api/charts`, { signal: AbortSignal.timeout(2000) });
+      if (!res.ok || !('charts' in (await res.json()))) throw new Error();
+      console.log(`NOLANE 譜面エディタはすでに起動しています: ${address}`);
+      openBrowser();
+    } catch {
+      console.error(`ポート ${port} は別のプログラムが使っています。--port で別の番号を指定してください（例: node server.mjs --port 5180）`);
+      process.exitCode = 1;
+    }
+    return;
+  }
   console.log(`NOLANE 譜面エディタ: ${address}`);
   console.log(`譜面フォルダ: ${chartDir}`);
-  watchCharts();
   openBrowser();
-});
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) runCommandLine();

@@ -1,5 +1,7 @@
 @echo off
-rem Starts the NOLANE chart editor server and opens it in the browser.
+rem Starts the NOLANE chart editor from source as a desktop app (installs Electron on first run).
 chcp 65001 > nul
-node "%~dp0server.mjs" %*
+cd /d "%~dp0"
+if not exist node_modules\electron call npm install
+call npx electron . %*
 if errorlevel 1 pause

@@ -41,6 +41,7 @@ mono_crash.*
 # Chart editor
 ChartEditor/node_modules/
 ChartEditor/backups/
+ChartEditor/dist/
 
 # OS
 Thumbs.db

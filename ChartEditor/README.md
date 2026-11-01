@@ -1,21 +1,37 @@
 # NOLANE 譜面エディタ
 
-Unity 本体とは別に動く譜面エディタ。`Assets/Resources/Charts/*.txt` を直接読み書きする。
-Node.js（20 以降）だけで動き、追加のパッケージは要らない。
+Unity 本体とは別に動く、独立したデスクトップアプリ（Electron 製）の譜面エディタ。`Assets/Resources/Charts/*.txt` を直接読み書きする。
 
 ## 起動
 
-`start.cmd` をダブルクリックするか、このフォルダで
+- **インストールして使う**: 下の「アプリを作る」でできるインストーラーを実行すると、デスクトップとスタートメニューに「NOLANE 譜面エディタ」ができる
+- **ソースから動かす**: `start.cmd` をダブルクリックする（初回は Electron を自動で入れるので Node.js 20 以降が要る）。ソースを直したらこちらですぐ試せる
+
+読み書きする Unity プロジェクトは、前回選んだフォルダ → アプリのある場所から親へたどって見つかるプロジェクト、の順に決まる。どちらもなければ最初の起動で選ぶ（インストールした場合はここを通る）。あとからは「ファイル」→「Unity プロジェクトを切り替える…」で変えられる。
+
+`electron . --resources <パス>` で `Assets/Resources` の場所をその回だけ指定できる。
+
+## アプリを作る
+
+このフォルダで
 
 ```
-node server.mjs
+npm install
+npm run dist
 ```
 
-ブラウザで http://localhost:5174/ が開く。オプション:
+`dist/` にインストーラー（`NOLANE Chart Editor Setup <版>.exe`）と、インストールせずに動かせる `dist/win-unpacked/NOLANE Chart Editor.exe` ができる。
+コード署名はしていないので、インストーラーの初回実行で Windows SmartScreen の警告が出ることがある。
+
+## ブラウザで動かす（開発用）
+
+`node server.mjs` でサーバーだけを動かし、ブラウザで http://localhost:5174/ を開くこともできる。Node.js 20 以降だけで動き、パッケージは要らない。オプション:
 
 - `--port <番号>` ポート（既定 5174）
 - `--resources <パス>` `Assets/Resources` の場所（既定は `../Assets/Resources`）
 - `--no-open` ブラウザを開かない
+
+## 音声
 
 音声は譜面の `music` 行が指す `Assets/Resources/Music/<名前>.wav`（`.ogg` `.mp3` も可）を使う。
 
