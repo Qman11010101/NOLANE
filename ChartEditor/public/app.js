@@ -1,6 +1,7 @@
 import {
   TPB, MAX_DIVISION, ITEM_KINDS, parseChart, serializeChart, newChartText, findOverlaps, buildLayout, parseItemLine, formatItem,
   rebase, tickToSec, secToTick, formatNumber, laneSpec, isSupportedDivision, parseLanes, MAX_SETS, MAX_ANY_LANES, applyEase, buildScrolls,
+  DIFFICULTIES, DEFAULT_DIFFICULTY, DIFFICULTY_NAMES, parseLevel, formatLevel,
 } from './chart.js';
 import { HIDDEN_ALPHA, appearItems, showFrom, hideAt, visibilityRuns } from './visibility.js';
 
@@ -37,6 +38,9 @@ const canvas = $('timeline');
 const g = canvas.getContext('2d');
 const stageCanvas = $('stage');
 const sg = stageCanvas.getContext('2d');
+
+// 譜面ファイルの一覧（name title music difficulty level musicFound）。曲名・難易度の順に並べる
+let chartList = [];
 
 const state = {
   name: null,
@@ -698,6 +702,24 @@ function updateStatus() {
   $('status').textContent = parts.join('　|　');
 }
 
+// 同じ音声のほかの譜面（保存済みのファイルから）と、難易度が重なっていないか
+function difficultyInfo(chart) {
+  const music = musicOf();
+  const difficulty = chart.difficulty ?? DEFAULT_DIFFICULTY;
+  const others = chartList.filter((c) => c.name !== state.name && c.music === music);
+  const clash = others.filter((c) => c.difficulty === difficulty).map((c) => `${c.name}.txt`);
+  const parts = [];
+  if (chart.level == null) parts.push('レベルが未設定です。');
+  if (clash.length) parts.push(`${clash.join('、')} も同じ曲の ${DIFFICULTY_NAMES[difficulty]} です（ゲームではファイル名順で先の1つだけが出る）。`);
+  if (others.length) {
+    const list = others
+      .sort((a, b) => DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty))
+      .map((c) => `${DIFFICULTY_NAMES[c.difficulty]} ${formatLevel(c.level) ?? '-'}（${c.name}）`);
+    parts.push(`この曲のほかの譜面: ${list.join(' / ')}`);
+  }
+  return parts.join(' ');
+}
+
 function updatePanels() {
   const chart = state.chart;
   $('dirty').hidden = !isDirty();
@@ -707,6 +729,9 @@ function updatePanels() {
   if (document.activeElement !== $('offset')) $('offset').value = chart ? chart.offset : '';
   if (document.activeElement !== $('title')) $('title').value = chart?.title ?? '';
   $('title').placeholder = state.name ?? '';
+  $('difficulty').value = chart?.difficulty ?? DEFAULT_DIFFICULTY;
+  if (document.activeElement !== $('level')) $('level').value = chart?.level != null ? formatLevel(chart.level) : '';
+  $('difficulty-info').textContent = chart ? difficultyInfo(chart) : '';
 
   const notes = selectedNotes();
   const speeds = [...state.selection].filter((s) => !s.lane);
@@ -1161,8 +1186,8 @@ function changeVisibility(show) {
 const isDirty = () => state.chart && serializeChart(state.chart) !== state.savedText;
 
 function snapshot() {
-  const { title, music, notes, speeds, bpm, offset, lanes: laneItems, groups, motions } = state.chart;
-  return JSON.stringify({ title, music, notes, speeds, bpm, offset, lanes: laneItems, groups, motions });
+  const { title, music, difficulty, level, notes, speeds, bpm, offset, lanes: laneItems, groups, motions } = state.chart;
+  return JSON.stringify({ title, music, difficulty, level, notes, speeds, bpm, offset, lanes: laneItems, groups, motions });
 }
 
 function restore(text) {
@@ -1739,14 +1764,20 @@ async function fillMusicSelect() {
 async function fetchList() {
   const res = await fetch('/api/charts');
   const { charts } = await res.json();
+  charts.sort((a, b) =>
+    a.title.localeCompare(b.title) || a.music.localeCompare(b.music) ||
+    DIFFICULTIES.indexOf(a.difficulty) - DIFFICULTIES.indexOf(b.difficulty) || a.name.localeCompare(b.name));
+  chartList = charts;
   const select = $('chart-select');
   select.innerHTML = '';
   for (const c of charts) {
     const option = document.createElement('option');
     option.value = c.name;
-    option.textContent = `${c.title === c.name ? c.name : `${c.title}（${c.name}）`}${c.musicFound ? '' : ' ※音声なし'}`;
+    const rank = `[${DIFFICULTY_NAMES[c.difficulty]} ${formatLevel(c.level) ?? '-'}]`;
+    option.textContent = `${c.title} ${rank}${c.title === c.name ? '' : `（${c.name}）`}${c.musicFound ? '' : ' ※音声なし'}`;
     select.append(option);
   }
+  if (state.chart) $('difficulty-info').textContent = difficultyInfo(state.chart);
   return charts;
 }
 
@@ -1869,12 +1900,28 @@ function updateNewDialog() {
   $('new-music-name-row').hidden = !upload;
 }
 
-// 音声を選び直したら、曲名と譜面ファイル名の欄を埋める（手で直した欄はそのまま）
-function suggestNewNames(base) {
-  for (const [id, value] of [['new-title', base], ['new-name', uniqueChartName(safeName(base))]]) {
+// 音声を選び直したら、まだない難易度を選び、曲名と譜面ファイル名の欄を埋める（手で直した欄はそのまま）。
+// 今ある曲なら曲名はその曲の譜面から取る。ファイル名は「<名前>_<難易度>」にする
+function suggestNewNames(base, { pickDifficulty = true } = {}) {
+  const music = $('new-mode').value === 'upload' ? null : base;
+  const siblings = music ? chartList.filter((c) => c.music === music) : [];
+  if (pickDifficulty) {
+    const free = ['normal', 'hard', 'easy'].find((d) => !siblings.some((c) => c.difficulty === d));
+    $('new-difficulty').value = free ?? DEFAULT_DIFFICULTY;
+  }
+  const difficulty = $('new-difficulty').value;
+  const main = siblings.find((c) => c.difficulty === DEFAULT_DIFFICULTY) ?? siblings[0];
+  const title = main?.title ?? base;
+  // 今ある譜面の名前から難易度の部分を除いたものを元にする（Dogbite → Dogbite_Easy）
+  const stem = main ? main.name.replace(/[_-](easy|normal|hard)$/i, '') : safeName(base);
+  const suffix = difficulty[0].toUpperCase() + difficulty.slice(1);
+  for (const [id, value] of [['new-title', title], ['new-name', uniqueChartName(`${stem}_${suffix}`)]]) {
     if (!$(id).dataset.edited) $(id).value = value;
   }
 }
+
+// 新規の欄の音声（取り込むときは取り込み後の名前）
+const newMusicName = () => ($('new-mode').value === 'upload' ? $('new-music-name').value.trim() : $('new-music').value);
 
 async function createChart() {
   if (!confirmDiscard()) return;
@@ -1888,6 +1935,8 @@ async function createChart() {
   $('new-file').value = '';
   $('new-music-name').value = '';
   for (const id of ['new-title', 'new-name']) delete $(id).dataset.edited;
+  $('new-difficulty').value = DEFAULT_DIFFICULTY;
+  $('new-level').value = '';
   $('new-bpm').value = 150;
   $('new-offset').value = 0;
   $('new-error').textContent = '';
@@ -1899,8 +1948,9 @@ async function createChart() {
 async function submitNewChart() {
   const upload = $('new-mode').value === 'upload';
   const file = $('new-file').files[0];
-  const musicName = upload ? $('new-music-name').value.trim() : $('new-music').value;
+  const musicName = newMusicName();
   const title = $('new-title').value.trim();
+  const difficulty = $('new-difficulty').value;
   const name = $('new-name').value.trim();
   const bpm = Number($('new-bpm').value);
   const offset = Number($('new-offset').value);
@@ -1911,6 +1961,16 @@ async function submitNewChart() {
   if (!validFileName(name)) return fail('譜面ファイル名に使えるのは英数字と - _ . と空白です');
   if (chartNames.includes(name)) return fail(`${name}.txt はすでにあります`);
   if (!(bpm > 0) || !Number.isFinite(offset)) return fail('BPM と offset を数で入れてください');
+  let level = null;
+  if ($('new-level').value.trim() !== '') {
+    try {
+      level = parseLevel($('new-level').value);
+    } catch {
+      return fail('レベルは 1〜10.9 を 0.1 刻みで入れてください（空なら未設定）');
+    }
+  }
+  const taken = chartList.find((c) => c.music === musicName && c.difficulty === difficulty);
+  if (taken) return fail(`この曲の ${DIFFICULTY_NAMES[difficulty]} は ${taken.name}.txt にあります`);
 
   $('new-create').disabled = true;
   try {
@@ -1920,7 +1980,7 @@ async function submitNewChart() {
       const res = await fetch(`/api/music?name=${encodeURIComponent(musicName)}&ext=${encodeURIComponent(ext)}`, { method: 'PUT', body: file });
       if (!res.ok) return fail((await res.json()).error);
     }
-    const text = newChartText({ title, music: musicName, bpm, offset });
+    const text = newChartText({ title, music: musicName, difficulty, level, bpm, offset });
     const res = await fetch(`/api/chart?name=${encodeURIComponent(name)}&create=1`, { method: 'PUT', body: text });
     if (!res.ok) return fail((await res.json()).error);
   } finally {
@@ -1933,6 +1993,7 @@ async function submitNewChart() {
 
 $('new-mode').addEventListener('change', updateNewDialog);
 $('new-music').addEventListener('change', () => suggestNewNames($('new-music').value));
+$('new-difficulty').addEventListener('change', () => suggestNewNames(newMusicName(), { pickDifficulty: false }));
 $('new-file').addEventListener('change', () => {
   const file = $('new-file').files[0];
   if (!file) return;
@@ -2119,6 +2180,24 @@ $('title').addEventListener('change', () => {
 $('music').addEventListener('change', () => {
   if (!state.chart) return;
   edit(() => (state.chart.music = $('music').value));
+});
+$('difficulty').addEventListener('change', () => {
+  if (!state.chart) return;
+  edit(() => (state.chart.difficulty = $('difficulty').value));
+});
+$('level').addEventListener('change', () => {
+  if (!state.chart) return;
+  const text = $('level').value.trim();
+  let level = null;
+  if (text !== '') {
+    try {
+      level = parseLevel(text);
+    } catch (err) {
+      showBanner(err.message, 'error');
+      return updatePanels();
+    }
+  }
+  if (level !== state.chart.level) edit(() => (state.chart.level = level));
 });
 numberInput('offset', (v) => edit(() => (state.chart.offset = v)));
 numberInput('sel-length', (v) => {

@@ -8,7 +8,7 @@ namespace Nolane
     // 判定調整画面は NolaneGame.Calibration.cs
     public sealed partial class NolaneGame : MonoBehaviour
     {
-        // Resources の中の譜面と音声のフォルダ。譜面はすべて曲選択に並ぶ
+        // Resources の中の譜面と音声のフォルダ。譜面はすべて曲選択に並ぶ（同じ音声を指す譜面は1曲の難易度違いとしてまとめる）
         private const string ChartFolder = "Charts";
         private const string MusicFolder = "Music";
         private const string SongPref = "nolane.song";
@@ -50,6 +50,13 @@ namespace Nolane
             new Color(0.62f, 0.68f, 1.00f),
         };
         private static readonly Color AnyColor = new Color(1f, 0.70f, 0.0f);
+        // 難易度 Easy Normal Hard の色
+        private static readonly Color[] DifficultyColors =
+        {
+            new Color(0.45f, 0.88f, 0.50f),
+            new Color(1.00f, 0.80f, 0.30f),
+            new Color(1.00f, 0.40f, 0.45f),
+        };
 
         private enum Phase { Loading, Title, Playing, Result, Calibrate, Error }
 
@@ -83,18 +90,46 @@ namespace Nolane
         private PlayJudge _judge;
         private AudioClip _clip;
 
-        private sealed class Song
+        // 譜面ファイル1つ
+        private sealed class ChartFile
         {
             public string Name;
             public string Text;
             public ChartInfo Info;
         }
 
+        // 曲選択の1行。同じ音声（music）を指す譜面を難易度ごとに持つ
+        private sealed class Song
+        {
+            public string Title;
+            public string Music;
+            public readonly ChartFile[] Charts = new ChartFile[ChartLevel.DifficultyCount];
+
+            public ChartFile this[Difficulty d] => Charts[(int)d];
+
+            // wanted の譜面。なければ近い難易度（同じ近さなら易しいほう）
+            public ChartFile Pick(Difficulty wanted)
+            {
+                for (int dist = 0; dist < Charts.Length; dist++)
+                {
+                    int lower = (int)wanted - dist, upper = (int)wanted + dist;
+                    if (lower >= 0 && Charts[lower] != null) return Charts[lower];
+                    if (upper < Charts.Length && Charts[upper] != null) return Charts[upper];
+                }
+                return null;
+            }
+        }
+
         private readonly List<Song> _songs = new List<Song>();
         private int _songIndex;
-        private Song _song;
+        // 曲選択で選んでいる難易度。曲を移っても、その曲になければ近い難易度を選ぶ
+        private Difficulty _difficulty = Difficulty.Normal;
+        // プレイ中・直前にプレイした譜面
+        private ChartFile _playing;
         // 曲選択画面に出す知らせ（音声が見つからない、譜面が読めないなど）
         private string _notice;
+        // 起動時に見つけた譜面の並べ方の問題（同じ曲で難易度が重なっているなど）。曲選択にずっと出す
+        private string _listWarning;
         private AudioSource _audio;
         private AudioSource _sfx;
         private AudioClip _keyTick;
@@ -123,7 +158,7 @@ namespace Nolane
         private double _lastAnyInputAt = double.NegativeInfinity;
         private string _error;
 
-        private GUIStyle _big, _mid, _small, _label;
+        private GUIStyle _big, _mid, _small, _label, _diffName, _diffLevel;
 
         [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
         private static void ResetStatics() => _instance = null;
@@ -153,33 +188,73 @@ namespace Nolane
             _offsetMs = Mathf.Clamp(PlayerPrefs.GetInt(OffsetPref, 0), -MaxOffsetMs, MaxOffsetMs);
             _sfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(SfxPref, _sfxVolume));
 
+            var files = new List<ChartFile>();
             foreach (var asset in Resources.LoadAll<TextAsset>(ChartFolder))
-                _songs.Add(new Song { Name = asset.name, Text = asset.text, Info = ChartLoader.ReadInfo(asset.text, asset.name) });
-            if (_songs.Count == 0)
+                files.Add(new ChartFile { Name = asset.name, Text = asset.text, Info = ChartLoader.ReadInfo(asset.text, asset.name) });
+            if (files.Count == 0)
             {
                 _error = $"Resources/{ChartFolder} に譜面がありません";
                 _phase = Phase.Error;
                 return;
             }
-            _songs.Sort((a, b) => string.Compare(a.Info.Title, b.Info.Title, System.StringComparison.CurrentCultureIgnoreCase));
-            _songIndex = Mathf.Max(0, _songs.FindIndex(s => s.Name == PlayerPrefs.GetString(SongPref, "")));
+            BuildSongs(files);
             _phase = Phase.Title;
         }
 
-        // 選んだ曲の音声を読み込む。読み込みが終わると Update からプレイを始める
-        private void LoadSong(Song song)
+        // 譜面を音声ごとに1曲へまとめ、曲名順に並べる。前回プレイした譜面を選んでおく
+        private void BuildSongs(List<ChartFile> files)
+        {
+            files.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+            var byMusic = new Dictionary<string, Song>();
+            var duplicates = new List<string>();
+            foreach (var file in files)
+            {
+                if (!byMusic.TryGetValue(file.Info.Music, out var song))
+                {
+                    song = new Song { Music = file.Info.Music };
+                    byMusic.Add(file.Info.Music, song);
+                    _songs.Add(song);
+                }
+                var d = file.Info.Difficulty;
+                if (song[d] != null)
+                {
+                    duplicates.Add($"{file.Name}（{song[d].Name} と同じ {song.Music} の {ChartLevel.Name(d)}）");
+                    continue;
+                }
+                song.Charts[(int)d] = file;
+            }
+            foreach (var song in _songs)
+                song.Title = song.Pick(Difficulty.Normal).Info.Title;
+            _songs.Sort((a, b) => string.Compare(a.Title, b.Title, System.StringComparison.CurrentCultureIgnoreCase));
+            if (duplicates.Count > 0)
+                _listWarning = "曲選択に出していない譜面: " + string.Join("、", duplicates);
+
+            string last = PlayerPrefs.GetString(SongPref, "");
+            for (int i = 0; i < _songs.Count; i++)
+                foreach (var chart in _songs[i].Charts)
+                    if (chart != null && chart.Name == last)
+                    {
+                        _songIndex = i;
+                        _difficulty = chart.Info.Difficulty;
+                    }
+        }
+
+        private ChartFile SelectedChart => _songs[_songIndex].Pick(_difficulty);
+
+        // 選んだ譜面の音声を読み込む。読み込みが終わると Update からプレイを始める
+        private void LoadSong(ChartFile chart)
         {
             _notice = null;
-            var clip = Resources.Load<AudioClip>($"{MusicFolder}/{song.Info.Music}");
+            var clip = Resources.Load<AudioClip>($"{MusicFolder}/{chart.Info.Music}");
             if (clip == null)
             {
-                _notice = $"Resources/{MusicFolder}/{song.Info.Music} の音声が見つかりません";
+                _notice = $"Resources/{MusicFolder}/{chart.Info.Music} の音声が見つかりません";
                 return;
             }
             if (_clip != null && _clip != clip) Resources.UnloadAsset(_clip);
             _clip = clip;
-            _song = song;
-            PlayerPrefs.SetString(SongPref, song.Name);
+            _playing = chart;
+            PlayerPrefs.SetString(SongPref, chart.Name);
             PlayerPrefs.Save();
             if (_clip.loadState == AudioDataLoadState.Unloaded)
                 _clip.LoadAudioData();
@@ -190,6 +265,19 @@ namespace Nolane
         {
             _songIndex = Mathf.Clamp(_songIndex + delta, 0, _songs.Count - 1);
             _notice = null;
+        }
+
+        // 今の曲にある難易度の中で、選んでいる難易度から delta 方向の次へ移る
+        private void MoveDifficulty(int delta)
+        {
+            var song = _songs[_songIndex];
+            for (int d = (int)SelectedChart.Info.Difficulty + delta; d >= 0 && d < ChartLevel.DifficultyCount; d += delta)
+            {
+                if (song.Charts[d] == null) continue;
+                _difficulty = (Difficulty)d;
+                _notice = null;
+                return;
+            }
         }
 
         private void SetupCamera()
@@ -304,13 +392,13 @@ namespace Nolane
 
             try
             {
-                _chart = ChartLoader.Load(_song.Text, _clip.length, _song.Name);
+                _chart = ChartLoader.Load(_playing.Text, _clip.length, _playing.Name);
             }
             catch (System.FormatException e)
             {
                 // 譜面の誤りは曲選択に戻って知らせる（ほかの曲は遊べるように）
                 ShowTitle();
-                _notice = $"{_song.Name}: {e.Message}";
+                _notice = $"{_playing.Name}: {e.Message}";
                 return;
             }
             _scrollNow = new double[_chart.Lanes.Count];
@@ -409,7 +497,7 @@ namespace Nolane
                     if (_clip.loadState == AudioDataLoadState.Loaded) StartPlay();
                     else if (_clip.loadState == AudioDataLoadState.Failed)
                     {
-                        _notice = $"{_song.Info.Music} の音声を読み込めませんでした";
+                        _notice = $"{_playing.Info.Music} の音声を読み込めませんでした";
                         _phase = Phase.Title;
                     }
                     return;
@@ -419,7 +507,9 @@ namespace Nolane
                     else if (kb.downArrowKey.wasPressedThisFrame) MoveSong(1);
                     else if (kb.pageUpKey.wasPressedThisFrame) MoveSong(-SongRows);
                     else if (kb.pageDownKey.wasPressedThisFrame) MoveSong(SongRows);
-                    else if (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame) LoadSong(_songs[_songIndex]);
+                    else if (kb.leftArrowKey.wasPressedThisFrame) MoveDifficulty(-1);
+                    else if (kb.rightArrowKey.wasPressedThisFrame) MoveDifficulty(1);
+                    else if (kb.enterKey.wasPressedThisFrame || kb.spaceKey.wasPressedThisFrame) LoadSong(SelectedChart);
                     else if (kb.cKey.wasPressedThisFrame) StartCalibration();
                     return;
                 case Phase.Result:
@@ -512,18 +602,18 @@ namespace Nolane
         }
 
         // ↑↓: ハイスピード ±0.1（Shift で ±1.0）、←→: 判定オフセット ±5ms（Shift で ±1ms）、[ ]: 打鍵音の音量
-        // 曲選択では ↑↓ を曲の選択に使うので、ハイスピードは変えない
-        private void HandleSettingKeys(Keyboard kb, bool speedKeys)
+        // 曲選択では ↑↓ を曲、←→ を難易度の選択に使うので、ハイスピードと判定オフセットは変えない
+        private void HandleSettingKeys(Keyboard kb, bool arrowKeys)
         {
             bool fine = kb.shiftKey.isPressed;
             float speedStep = fine ? 1f : 0.1f;
             int offsetStep = fine ? 1 : 5;
             bool changed = false;
 
-            if (speedKeys && kb.upArrowKey.wasPressedThisFrame) { _hiSpeed += speedStep; changed = true; }
-            if (speedKeys && kb.downArrowKey.wasPressedThisFrame) { _hiSpeed -= speedStep; changed = true; }
-            if (kb.rightArrowKey.wasPressedThisFrame) { _offsetMs += offsetStep; changed = true; }
-            if (kb.leftArrowKey.wasPressedThisFrame) { _offsetMs -= offsetStep; changed = true; }
+            if (arrowKeys && kb.upArrowKey.wasPressedThisFrame) { _hiSpeed += speedStep; changed = true; }
+            if (arrowKeys && kb.downArrowKey.wasPressedThisFrame) { _hiSpeed -= speedStep; changed = true; }
+            if (arrowKeys && kb.rightArrowKey.wasPressedThisFrame) { _offsetMs += offsetStep; changed = true; }
+            if (arrowKeys && kb.leftArrowKey.wasPressedThisFrame) { _offsetMs -= offsetStep; changed = true; }
             if (kb.rightBracketKey.wasPressedThisFrame) { _sfxVolume += 0.1f; changed = true; }
             if (kb.leftBracketKey.wasPressedThisFrame) { _sfxVolume -= 0.1f; changed = true; }
             if (!changed) return;
@@ -765,7 +855,12 @@ namespace Nolane
             _mid = new GUIStyle(GUI.skin.label) { fontSize = 40, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
             _small = new GUIStyle(GUI.skin.label) { fontSize = 26, alignment = TextAnchor.UpperLeft };
             _label = new GUIStyle(GUI.skin.label) { fontSize = 22, fontStyle = FontStyle.Bold, alignment = TextAnchor.MiddleCenter };
+            _diffName = new GUIStyle(GUI.skin.label) { fontSize = 16, fontStyle = FontStyle.Bold, alignment = TextAnchor.UpperCenter };
+            _diffLevel = new GUIStyle(GUI.skin.label) { fontSize = 30, fontStyle = FontStyle.Bold, alignment = TextAnchor.LowerCenter };
         }
+
+        // 「HARD Lv 10.9」
+        private static string DifficultyText(ChartInfo info) => $"{ChartLevel.Name(info.Difficulty)}  Lv {ChartLevel.Format(info.Level)}";
 
         private void OnGUI()
         {
@@ -854,7 +949,10 @@ namespace Nolane
         private void DrawHud()
         {
             GUI.color = Color.white;
-            GUI.Label(new Rect(40, 24, 1200, 40), $"NOLANE  -  {_song.Info.Title}  (BPM {_chart.Bpm:0.##})", _small);
+            GUI.Label(new Rect(40, 24, 1200, 40), $"NOLANE  -  {_playing.Info.Title}  (BPM {_chart.Bpm:0.##})", _small);
+            GUI.color = DifficultyColors[(int)_playing.Info.Difficulty];
+            GUI.Label(new Rect(40, 96, 800, 40), DifficultyText(_playing.Info), _small);
+            GUI.color = Color.white;
             GUI.Label(new Rect(40, 60, 800, 40), $"{System.Math.Max(0, _now):0.0} / {_clip.length:0.0} s", _small);
 
             var right = new GUIStyle(_mid) { alignment = TextAnchor.UpperRight };
@@ -925,14 +1023,15 @@ namespace Nolane
             GUI.color = Color.white;
             GUI.Label(new Rect(0, 90, 1920, 120), "NOLANE", _big);
 
-            // 選んでいる曲を中心に前後の曲を並べる
+            // 選んでいる曲を中心に前後の曲を並べる。右に難易度ごとのレベル
             int first = Mathf.Clamp(_songIndex - SongRows / 2, 0, Mathf.Max(0, _songs.Count - SongRows));
-            var item = new GUIStyle(_mid) { alignment = TextAnchor.MiddleLeft };
-            var sub = new GUIStyle(_small) { alignment = TextAnchor.MiddleRight };
+            var item = new GUIStyle(_mid) { alignment = TextAnchor.MiddleLeft, wordWrap = false, clipping = TextClipping.Clip };
+            var picked = SelectedChart;
+            const float cellWidth = 130;
             for (int i = first; i < Mathf.Min(_songs.Count, first + SongRows); i++)
             {
                 var song = _songs[i];
-                var r = new Rect(460, 250 + (i - first) * 70, 1000, 60);
+                var r = new Rect(410, 250 + (i - first) * 70, 1100, 60);
                 bool selected = i == _songIndex;
                 if (selected)
                 {
@@ -940,12 +1039,35 @@ namespace Nolane
                     GUI.DrawTexture(r, Texture2D.whiteTexture);
                 }
                 GUI.color = selected ? Color.white : new Color(1, 1, 1, 0.55f);
-                GUI.Label(new Rect(r.x + 24, r.y, r.width - 280, r.height), (selected ? "▶ " : "   ") + song.Info.Title, item);
-                GUI.Label(new Rect(r.x, r.y, r.width - 24, r.height), $"BPM {song.Info.Bpm:0.##}   {song.Name}", sub);
+                float cellsX = r.xMax - 12 - cellWidth * ChartLevel.DifficultyCount;
+                GUI.Label(new Rect(r.x + 24, r.y, cellsX - r.x - 36, r.height), (selected ? "▶ " : "   ") + song.Title, item);
+                for (int d = 0; d < ChartLevel.DifficultyCount; d++)
+                {
+                    var chart = song.Charts[d];
+                    var cell = new Rect(cellsX + d * cellWidth, r.y, cellWidth - 8, r.height);
+                    var color = DifficultyColors[d];
+                    if (selected && chart == picked)
+                    {
+                        GUI.color = new Color(color.r, color.g, color.b, 0.35f);
+                        GUI.DrawTexture(cell, Texture2D.whiteTexture);
+                    }
+                    color.a = chart == null ? 0.15f : selected ? 1f : 0.6f;
+                    GUI.color = color;
+                    GUI.Label(new Rect(cell.x, cell.y + 2, cell.width, 22), ChartLevel.Name((Difficulty)d), _diffName);
+                    GUI.Label(new Rect(cell.x, cell.y, cell.width, cell.height - 2), chart == null ? "-" : ChartLevel.Format(chart.Info.Level), _diffLevel);
+                }
             }
             GUI.color = Color.white;
-            if (_songs.Count > SongRows)
-                GUI.Label(new Rect(0, 250 + SongRows * 70, 1920, 40), $"{_songIndex + 1} / {_songs.Count}", _small.Center());
+            string detail = $"{DifficultyText(picked.Info)}   BPM {picked.Info.Bpm:0.##}   {picked.Name}";
+            if (_songs.Count > SongRows) detail += $"   ({_songIndex + 1} / {_songs.Count})";
+            GUI.Label(new Rect(0, 250 + SongRows * 70, 1920, 40), detail, _small.Center());
+
+            if (_listWarning != null)
+            {
+                GUI.color = new Color(1f, 0.75f, 0.4f);
+                GUI.Label(new Rect(160, 205, 1600, 40), _listWarning, new GUIStyle(_small) { fontSize = 20, alignment = TextAnchor.MiddleCenter });
+                GUI.color = Color.white;
+            }
 
             if (_notice != null)
             {
@@ -954,8 +1076,8 @@ namespace Nolane
                 GUI.color = Color.white;
             }
             GUI.Label(new Rect(0, 850, 1920, 100),
-                "↑↓: 曲を選ぶ   Enter / Space: プレイ   C: 判定調整\n" +
-                "←→: 判定オフセット   [ ]: 打鍵音の音量   ハイスピードはプレイ中に ↑↓", _small.Center());
+                "↑↓: 曲を選ぶ   ←→: 難易度   Enter / Space: プレイ   C: 判定調整\n" +
+                "[ ]: 打鍵音の音量   ハイスピード（↑↓）と判定オフセット（←→）はプレイ中に", _small.Center());
             DrawSettings();
         }
 
@@ -968,6 +1090,9 @@ namespace Nolane
             GUI.Label(new Rect(460, 290, 1000, 120), $"{System.Math.Min(100, _judge.Score):0.00}%", _big);
             GUI.Label(new Rect(460, 410, 1000, 60), $"MAX COMBO  {_judge.MaxCombo}", _mid);
             DrawCounts(new Rect(800, 500, 600, 220));
+            GUI.color = DifficultyColors[(int)_playing.Info.Difficulty];
+            GUI.Label(new Rect(460, 740, 1000, 50), $"{_playing.Info.Title}   {DifficultyText(_playing.Info)}", _small.Center());
+            GUI.color = Color.white;
             GUI.Label(new Rect(460, 820, 1000, 60), "R / Enter: リトライ   C: 判定調整   Esc: 曲選択", _small.Center());
             DrawSettings();
         }

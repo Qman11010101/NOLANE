@@ -4,16 +4,23 @@
 import {
   TPB, MAX_DIVISION, DEFAULT_BPM, DEFAULT_OFFSET, PROPS, EASES, GROUP_NAME, ChartError,
   gcd, formatNumber, isNumber, parseNumber, parseLaneName, parseLanes, laneSpec, isSupportedDivision,
+  parseDifficulty, parseLevel, formatLevel,
 } from './common.js';
 import { buildLayout } from './layout.js';
 
 export { TPB, MAX_DIVISION, ChartError, formatNumber, gcd, buildLayout, laneSpec, isSupportedDivision, parseLaneName, parseLanes };
-export { MAX_SETS, MAX_ANY_LANES } from './common.js';
+export { MAX_SETS, MAX_ANY_LANES, DIFFICULTIES, DEFAULT_DIFFICULTY, DIFFICULTY_NAMES, MIN_LEVEL, MAX_LEVEL, parseLevel, formatLevel } from './common.js';
 export { applyEase, buildScrolls } from './layout.js';
 
 const ITEM = /^(d-\d+(?:-\d+)?|a-\d+)(?:h(\d+))?(?:x(\d+))?$/;
 // 曲の情報の行（値は行の残り全部）
 const SONG_KEYS = ['title', 'music'];
+// 譜面の難易度とレベルの行。値は1語
+const RANK_KEYS = ['difficulty', 'level'];
+const parseRank = { difficulty: parseDifficulty, level: parseLevel };
+const formatRank = { difficulty: (d) => d, level: formatLevel };
+// 設定の行（新しい項目はこれらの最後の行のあとに足す）
+const HEADER_TYPES = [...SONG_KEYS, ...RANK_KEYS, 'bpm', 'offset'];
 
 // 項目の種類と、譜面オブジェクトでの置き場所
 export const ITEM_KINDS = { speed: 'speeds', lane: 'lanes', group: 'groups', motion: 'motions' };
@@ -191,7 +198,7 @@ export function parseChart(text) {
   if (finalNewline) lines.pop();
 
   const chart = {
-    title: null, music: null, bpm: DEFAULT_BPM, offset: DEFAULT_OFFSET,
+    title: null, music: null, difficulty: null, level: null, bpm: DEFAULT_BPM, offset: DEFAULT_OFFSET,
     notes: [], speeds: [], lanes: [], groups: [], motions: [], entries: [], eol, finalNewline,
   };
   const noteLines = [];
@@ -207,6 +214,13 @@ export function parseChart(text) {
     if (SONG_KEYS.includes(words[0])) {
       const value = line.slice(words[0].length).trim();
       if (!value) throw new ChartError(lineNo, `${words[0]} のあとに名前を書きます`);
+      chart[words[0]] = value;
+      chart.entries.push({ type: words[0], text: raw, value });
+      return;
+    }
+    if (RANK_KEYS.includes(words[0])) {
+      // 値が1語でなければ空の値として読み、書き方の誤りを出す
+      const value = parseRank[words[0]](words.length === 2 ? words[1] : '', lineNo);
       chart[words[0]] = value;
       chart.entries.push({ type: words[0], text: raw, value });
       return;
@@ -368,9 +382,11 @@ export function serializeChart(chart) {
   // 新しい項目は同じ種類の最後の行のあと、なければ最後の設定行のあと（なければ最初の行の前）に足す
   const insertAt = new Map();
   let lastDirective = -1;
+  let lastHeader = -1;
   const lastOfKind = {};
   chart.entries.forEach((e, i) => {
-    if (['title', 'music', 'bpm', 'offset', 'item'].includes(e.type)) lastDirective = i;
+    if ([...HEADER_TYPES, 'item'].includes(e.type)) lastDirective = i;
+    if (HEADER_TYPES.includes(e.type)) lastHeader = i;
     if (e.type === 'item') lastOfKind[e.kind] = i;
   });
   if (lastDirective < 0) {
@@ -379,9 +395,11 @@ export function serializeChart(chart) {
   }
   const extraHeader = [];
   for (const key of SONG_KEYS) if (!chart.entries.some((e) => e.type === key) && chart[key]) extraHeader.push(`${key} ${chart[key]}`);
+  for (const key of RANK_KEYS) if (!chart.entries.some((e) => e.type === key) && chart[key] != null) extraHeader.push(`${key} ${formatRank[key](chart[key])}`);
   if (!chart.entries.some((e) => e.type === 'bpm') && chart.bpm !== DEFAULT_BPM) extraHeader.push(`bpm ${formatNumber(chart.bpm)}`);
   if (!chart.entries.some((e) => e.type === 'offset') && chart.offset !== DEFAULT_OFFSET) extraHeader.push(`offset ${formatNumber(chart.offset)}`);
-  if (extraHeader.length) insertAt.set(lastDirective, extraHeader);
+  // 足りない設定の行は、今ある設定の行のすぐあとに足す
+  if (extraHeader.length) insertAt.set(lastHeader >= 0 ? lastHeader : lastDirective, extraHeader);
   for (const [kind, item] of added) {
     const at = lastOfKind[kind] ?? lastDirective;
     if (!insertAt.has(at)) insertAt.set(at, []);
@@ -403,6 +421,11 @@ export function serializeChart(chart) {
       case 'music':
         if (chart[e.type] === e.value) out.push(e.text);
         else if (chart[e.type]) out.push(`${e.type} ${chart[e.type]}`);
+        break;
+      case 'difficulty':
+      case 'level':
+        if (chart[e.type] === e.value) out.push(e.text);
+        else if (chart[e.type] != null) out.push(`${e.type} ${formatRank[e.type](chart[e.type])}`);
         break;
       case 'bpm':
         out.push(chart.bpm === e.value ? e.text : `bpm ${formatNumber(chart.bpm)}`);
@@ -451,7 +474,7 @@ export function rebase(chart, text) {
 }
 
 // 新しい譜面の雛形（標準の4レーン d-1..d-4）
-export function newChartText({ title, music, bpm = DEFAULT_BPM, offset = DEFAULT_OFFSET }) {
+export function newChartText({ title, music, difficulty = null, level = null, bpm = DEFAULT_BPM, offset = DEFAULT_OFFSET }) {
   return [
     `# NOLANE 譜面: ${title}`,
     '#',
@@ -459,6 +482,8 @@ export function newChartText({ title, music, bpm = DEFAULT_BPM, offset = DEFAULT
     '',
     `title ${title}`,
     `music ${music}`,
+    ...(difficulty ? [`difficulty ${difficulty}`] : []),
+    ...(level != null ? [`level ${formatLevel(level)}`] : []),
     `bpm ${formatNumber(bpm)}`,
     `offset ${formatNumber(offset)}`,
     '',

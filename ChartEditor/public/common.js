@@ -23,6 +23,15 @@ export const EASES = [
   'cubicin', 'cubicout', 'cubicinout', 'expoin', 'expoout', 'backin', 'backout', 'elasticout',
 ];
 
+// 譜面の難易度（1曲に1つずつ持てる）。書かなければ normal
+export const DIFFICULTIES = ['easy', 'normal', 'hard'];
+export const DEFAULT_DIFFICULTY = 'normal';
+export const DIFFICULTY_NAMES = { easy: 'EASY', normal: 'NORMAL', hard: 'HARD' };
+// レベルは 1〜10.9 を 0.1 刻み
+export const MIN_LEVEL = 1;
+export const MAX_LEVEL = 10.9;
+const LEVEL = /^([0-9]{1,2})(?:\.([0-9]))?$/;
+
 export const GROUP_NAME = /^[A-Za-z_][A-Za-z0-9_]+$/;
 const NUMBER = /^[-+]?(\d+\.?\d*|\.\d+)([eE][-+]?\d+)?$/;
 const LANE_NAME = /^(?:d-(\d+)(?:-(\d+))?|a-(\d+))$/;
@@ -144,3 +153,23 @@ export function parseValues(spec, count, lineNo) {
   }
   return Array.from({ length: count }, (_, i) => parseNumber(parts[parts.length === 1 ? 0 : i], lineNo));
 }
+
+// easy / normal / hard（大文字小文字は問わない）。小文字にして返す
+export function parseDifficulty(text, lineNo) {
+  const d = text.trim().toLowerCase();
+  if (!DIFFICULTIES.includes(d)) throw new ChartError(lineNo, 'difficulty は easy / normal / hard のどれかで書きます');
+  return d;
+}
+
+// 1〜10.9 を 0.1 刻みで（7、7.5、10.9）。ChartLoader.TryParseLevel と同じ
+export function parseLevel(text, lineNo) {
+  const m = LEVEL.exec(text.trim());
+  const tenths = m ? Number(m[1]) * 10 + Number(m[2] ?? 0) : NaN;
+  if (!(tenths >= MIN_LEVEL * 10 && tenths <= MAX_LEVEL * 10)) {
+    throw new ChartError(lineNo, 'level は 1〜10.9 を 0.1 刻みで書きます（例 7、7.5、10.9）');
+  }
+  return tenths / 10;
+}
+
+// レベルを「7.0」「10.9」の形にする（未設定は null）
+export const formatLevel = (level) => (level == null ? null : level.toFixed(1));

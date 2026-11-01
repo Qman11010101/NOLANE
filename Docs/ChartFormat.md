@@ -8,13 +8,26 @@
 ```
 title <曲名>
 music <音声ファイル名>
+difficulty hard
+level 10.9
 bpm 150
 offset 0
 ```
 
 - `title` は曲選択に出す名前（省略時は譜面のファイル名）。`#` は使えない
 - `music` は `Assets/Resources/Music/` の音声ファイル名（拡張子なし。省略時は譜面と同じ名前）。1曲に複数の譜面を作るときは同じ音声を指す
+- `difficulty` は譜面の難易度。`easy` `normal` `hard` のどれか（省略時は `normal`）
+- `level` は譜面のレベル。1〜10.9 を 0.1 刻みで書く（`7`、`7.5`、`10.9`。省略時は未設定で、曲選択には `-` と出る）
 - ゲームは `Assets/Resources/Charts/` にある譜面をすべて曲選択に並べる
+
+### 難易度
+
+同じ `music` を指す譜面は1曲にまとまり、曲選択の1行に Easy / Normal / Hard のレベルが並ぶ（←→ で難易度を選ぶ）。
+譜面ファイルは難易度ごとに分ける（例 `Dogbite_Easy.txt` `Dogbite_Normal.txt` `Dogbite_Hard.txt`。ファイル名は自由）。
+
+- 1曲が持てる譜面は難易度ごとに1つ。同じ曲で難易度が重なったら、ファイル名順で先の譜面だけを曲選択に出し、ほかは知らせる
+- 曲選択の曲名は Normal の譜面の `title`（Normal がなければ近い難易度の譜面の `title`）
+- 3つすべてをそろえなくてもよい。ない難易度は曲選択で選べない
 - BPM は譜面全体で1つ。小節 0 の頭が `offset` 秒
 
 ## 時刻の書き方
@@ -144,6 +157,8 @@ jitter <対象> <値の名前> <小節> <16分の位置> <長さ> <振幅> <周�
 ```
 title サンプル
 music Sample
+difficulty normal
+level 6.5
 bpm 150
 
 lane d-1..d-4

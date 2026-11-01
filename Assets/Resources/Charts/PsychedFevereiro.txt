@@ -35,6 +35,8 @@
 
 title Psyched Fevereiro
 music PsychedFevereiro
+difficulty hard
+level 9.5
 bpm 150
 offset 0
 

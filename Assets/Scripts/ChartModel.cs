@@ -10,6 +10,36 @@ namespace Nolane
         Hold,
     }
 
+    // 譜面の難易度。1曲（同じ music を指す譜面）に Easy / Normal / Hard を1つずつ持てる
+    public enum Difficulty
+    {
+        Easy,
+        Normal,
+        Hard,
+    }
+
+    public static class ChartLevel
+    {
+        // レベルは 1〜10.9 を 0.1 刻みで持つ。値は 10 倍した整数（1.0 → 10、10.9 → 109）。0 は未設定
+        public const int None = 0;
+        public const int Min = 10;
+        public const int Max = 109;
+        public const int DifficultyCount = 3;
+
+        public static string Format(int level) =>
+            level == None ? "-" : $"{level / 10}.{level % 10}";
+
+        public static string Name(Difficulty difficulty)
+        {
+            switch (difficulty)
+            {
+                case Difficulty.Easy: return "EASY";
+                case Difficulty.Hard: return "HARD";
+                default: return "NORMAL";
+            }
+        }
+    }
+
     public sealed class LaneDef
     {
         // 専用キーのキー番号（0〜5。1〜4 が D F J K、0 と 5 が S L）、AnyKey は任意キーレーン
@@ -119,6 +149,9 @@ namespace Nolane
         public string Title;
         // Resources/Music の音声ファイル名
         public string Music;
+        public Difficulty Difficulty = Difficulty.Normal;
+        // ChartLevel の形（10 倍した整数、0 は未設定）
+        public int Level = ChartLevel.None;
         public double Bpm;
         public double Offset;
         public double Length;

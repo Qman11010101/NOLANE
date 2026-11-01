@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   TPB, parseChart, serializeChart, findOverlaps, newChartText, buildLayout, parseItemLine, formatItem,
-  laneSpec, isSupportedDivision, buildScrolls,
+  laneSpec, isSupportedDivision, buildScrolls, parseLevel,
 } from '../public/chart.js';
 import { parseLanes } from '../public/common.js';
 
@@ -307,4 +307,63 @@ test('全体の速度とレーンの速度は掛け合わさる', () => {
   assert.equal(s2(6), 4);
   assert.equal(s2(10), 4);
   assert.equal(s2(13), 4 - 2);
+});
+
+test('難易度とレベルを読む', () => {
+  const chart = parseChart(sample);
+  assert.equal(chart.difficulty, 'hard');
+  assert.equal(chart.level, 9.5);
+  const plain = parseChart(newChart());
+  assert.equal(plain.difficulty, null);
+  assert.equal(plain.level, null);
+  const upper = parseChart(newChart().replace('bpm', 'difficulty Easy\nlevel 7\nbpm'));
+  assert.equal(upper.difficulty, 'easy');
+  assert.equal(upper.level, 7);
+});
+
+test('レベルは 1〜10.9 を 0.1 刻みでだけ書ける', () => {
+  for (const ok of ['1', '1.0', '7.5', '10', '10.9']) assert.doesNotThrow(() => parseLevel(ok), ok);
+  for (const bad of ['0', '0.9', '11', '11.0', '7.25', '7.', '.5', '-1', 'abc', '']) {
+    assert.throws(() => parseLevel(bad), /level は 1〜10.9/, bad);
+  }
+  assert.equal(parseLevel('10.9'), 10.9);
+  assert.throws(() => parseChart(newChart().replace('bpm', 'level 12\nbpm')), /level は 1〜10.9/);
+  assert.throws(() => parseChart(newChart().replace('bpm', 'level 7 8\nbpm')), /level は 1〜10.9/);
+  assert.throws(() => parseChart(newChart().replace('bpm', 'difficulty expert\nbpm')), /difficulty は easy/);
+});
+
+test('難易度とレベルを変えるとその行だけが変わる', () => {
+  const chart = parseChart(sample);
+  chart.difficulty = 'normal';
+  chart.level = 6;
+  const after = serializeChart(chart).split('\n');
+  const before = sample.split('\n');
+  const diff = before.map((l, i) => [l, after[i]]).filter(([a, b]) => a !== b);
+  assert.deepEqual(diff, [['difficulty hard', 'difficulty normal'], ['level 9.5', 'level 6.0']]);
+});
+
+test('難易度とレベルの行がなければ設定の行のすぐあとに足し、レベルを消すと行も消える', () => {
+  const chart = parseChart(newChart());
+  chart.difficulty = 'hard';
+  chart.level = 10.9;
+  const text = serializeChart(chart);
+  assert.match(text, /\noffset 0\ndifficulty hard\nlevel 10\.9\n\nlane d-1\.\.d-4\n/);
+  const again = parseChart(text);
+  assert.equal(again.difficulty, 'hard');
+  assert.equal(again.level, 10.9);
+  again.level = null;
+  assert.doesNotMatch(serializeChart(again), /level/);
+});
+
+test('新しい譜面の雛形に難易度とレベルを書ける', () => {
+  const chart = parseChart(newChartText({ title: 'テスト', music: 'Test', difficulty: 'easy', level: 3 }));
+  assert.equal(chart.difficulty, 'easy');
+  assert.equal(chart.level, 3);
+  assert.match(newChartText({ title: 'テスト', music: 'Test', difficulty: 'easy', level: 3 }), /\ndifficulty easy\nlevel 3\.0\n/);
+});
+
+test('難易度とレベルはタブで区切っても読める（ChartLoader.ReadInfo と同じ）', () => {
+  const chart = parseChart(newChart().replace('bpm', 'difficulty\thard\nlevel\t9.5\nbpm'));
+  assert.equal(chart.difficulty, 'hard');
+  assert.equal(chart.level, 9.5);
 });

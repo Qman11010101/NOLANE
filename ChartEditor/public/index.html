@@ -289,6 +289,9 @@
         <h2>譜面</h2>
         <div class="row"><label for="title">曲名</label><input id="title" type="text" title="曲選択に出す名前（title 行）"></div>
         <div class="row"><label for="music">音声</label><select id="music" title="Assets/Resources/Music の音声（music 行）"></select></div>
+        <div class="row"><label for="difficulty">難易度</label><select id="difficulty" title="同じ音声の譜面は1曲にまとまり、Easy / Normal / Hard を1つずつ持てる（difficulty 行。書かなければ Normal）"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></div>
+        <div class="row"><label for="level">レベル</label><input id="level" type="number" min="1" max="10.9" step="0.1" placeholder="未設定" title="1〜10.9 を 0.1 刻み（level 行）。空にすると行を消す"></div>
+        <p class="note" id="difficulty-info"></p>
         <div class="row"><label for="bpm">BPM</label><input id="bpm" type="number" step="0.01" min="1"></div>
         <div class="row"><label for="offset">offset（秒）</label><input id="offset" type="number" step="0.001"></div>
         <p class="note" id="music-info"></p>
@@ -367,6 +370,8 @@
       <div class="row" id="new-file-row"><label for="new-file">音声ファイル</label><input id="new-file" type="file" accept=".wav,.ogg,.mp3"></div>
       <div class="row" id="new-music-name-row"><label for="new-music-name">音声の名前</label><input id="new-music-name" type="text" title="Assets/Resources/Music/<名前> として置く"></div>
       <div class="row"><label for="new-title">曲名</label><input id="new-title" type="text"></div>
+      <div class="row"><label for="new-difficulty">難易度</label><select id="new-difficulty"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></div>
+      <div class="row"><label for="new-level">レベル</label><input id="new-level" type="number" min="1" max="10.9" step="0.1" title="1〜10.9 を 0.1 刻み"></div>
       <div class="row"><label for="new-name">譜面ファイル名</label><input id="new-name" type="text" title="Assets/Resources/Charts/<名前>.txt"></div>
       <div class="row"><label for="new-bpm">BPM</label><input id="new-bpm" type="number" step="0.01" min="1"></div>
       <div class="row"><label for="new-offset">offset（秒）</label><input id="new-offset" type="number" step="0.001"></div>

@@ -10,6 +10,7 @@ import { copyFile, mkdir, readdir, readFile, rename, stat, unlink, writeFile } f
 import { exec } from 'node:child_process';
 import { dirname, extname, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { DEFAULT_DIFFICULTY, parseDifficulty, parseLevel } from './public/common.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const args = process.argv.slice(2);
@@ -66,13 +67,19 @@ async function findMusic(name) {
   return null;
 }
 
-// 譜面の title / music 行（ChartLoader.ReadInfo と同じ読み方）
+// 譜面の title / music / difficulty / level 行（ChartLoader.ReadInfo と同じ読み方。読めない難易度・レベルは書いていない扱い）
 function readInfo(text, name) {
-  const info = { title: name, music: name };
+  const info = { title: name, music: name, difficulty: DEFAULT_DIFFICULTY, level: null };
   for (const raw of text.split('\n')) {
     const line = raw.replace(/#.*/, '').trim();
-    const m = /^(title|music)\s+(.+)$/.exec(line);
-    if (m) info[m[1]] = m[2].trim();
+    const m = /^(title|music|difficulty|level)\s+(.+)$/.exec(line);
+    if (!m) continue;
+    const value = m[2].trim();
+    try {
+      if (m[1] === 'difficulty') info.difficulty = parseDifficulty(value);
+      else if (m[1] === 'level') info.level = parseLevel(value);
+      else info[m[1]] = value;
+    } catch {}
   }
   return info;
 }
