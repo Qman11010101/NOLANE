@@ -4,6 +4,8 @@
 
 title Dogbite
 music 03 - Dogbite
+difficulty hard
+level 10.0
 bpm 195
 offset 0
 

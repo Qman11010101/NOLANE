@@ -12,6 +12,10 @@ namespace Nolane
         public string Title;
         public string Music;
         public double Bpm;
+        // 書いていなければ Normal。読めない値も Normal として並べ、プレイしようとしたときに知らせる
+        public Difficulty Difficulty;
+        // ChartLevel の形（10 倍した整数、0 は未設定）
+        public int Level;
     }
 
     // 手打ち譜面テキストの読み込み。書式は Docs/ChartFormat.md
@@ -21,6 +25,7 @@ namespace Nolane
             new Regex(@"^(d-\d+(?:-\d+)?|a-\d+)(?:h(\d+))?(?:x(\d+))?$", RegexOptions.Compiled);
         private static readonly Regex LaneNamePattern = new Regex(@"^(?:d-(\d+)(?:-(\d+))?|a-(\d+))$", RegexOptions.Compiled);
         private static readonly Regex GroupName = new Regex(@"^[A-Za-z_][A-Za-z0-9_]+$", RegexOptions.Compiled);
+        private static readonly Regex LevelPattern = new Regex(@"^([0-9]{1,2})(?:\.([0-9]))?$", RegexOptions.Compiled);
 
         // 8分間隔の HOLD 途中判定点
         private const double HoldTickBeats = 0.5;
@@ -45,7 +50,7 @@ namespace Nolane
 
         public static ChartInfo ReadInfo(string text, string name)
         {
-            var info = new ChartInfo { Title = name, Music = name, Bpm = 150 };
+            var info = new ChartInfo { Title = name, Music = name, Bpm = 150, Difficulty = Difficulty.Normal, Level = ChartLevel.None };
             foreach (var raw in text.Split('\n'))
             {
                 string line = StripComment(raw);
@@ -53,8 +58,37 @@ namespace Nolane
                 else if (line.StartsWith("music ", StringComparison.Ordinal)) info.Music = line.Substring(6).Trim();
                 else if (line.StartsWith("bpm ", StringComparison.Ordinal))
                     double.TryParse(line.Substring(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out info.Bpm);
+                else if (line.StartsWith("difficulty ", StringComparison.Ordinal) && TryParseDifficulty(line.Substring(11).Trim(), out var difficulty))
+                    info.Difficulty = difficulty;
+                else if (line.StartsWith("level ", StringComparison.Ordinal) && TryParseLevel(line.Substring(6).Trim(), out int level))
+                    info.Level = level;
             }
             return info;
+        }
+
+        // easy / normal / hard（大文字小文字は問わない）
+        public static bool TryParseDifficulty(string text, out Difficulty difficulty)
+        {
+            switch (text.ToLowerInvariant())
+            {
+                case "easy": difficulty = Difficulty.Easy; return true;
+                case "normal": difficulty = Difficulty.Normal; return true;
+                case "hard": difficulty = Difficulty.Hard; return true;
+                default: difficulty = Difficulty.Normal; return false;
+            }
+        }
+
+        // 1〜10.9 を 0.1 刻みで（7、7.0、10.9）。10 倍した整数で返す
+        public static bool TryParseLevel(string text, out int level)
+        {
+            level = ChartLevel.None;
+            var m = LevelPattern.Match(text);
+            if (!m.Success) return false;
+            int value = int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture) * 10
+                + (m.Groups[2].Success ? m.Groups[2].Value[0] - '0' : 0);
+            if (value < ChartLevel.Min || value > ChartLevel.Max) return false;
+            level = value;
+            return true;
         }
 
         private static string StripComment(string line)
@@ -66,7 +100,11 @@ namespace Nolane
         public static Chart Load(string text, double length, string name = "")
         {
             var info = ReadInfo(text, name);
-            var chart = new Chart { Title = info.Title, Music = info.Music, Bpm = 150, Offset = 0, Length = length };
+            var chart = new Chart
+            {
+                Title = info.Title, Music = info.Music, Difficulty = info.Difficulty, Level = info.Level,
+                Bpm = 150, Offset = 0, Length = length,
+            };
             var rows = new List<(int lineNo, int bar, string[] slots)>();
             var speeds = new List<(double beat, double mult, string targets, int lineNo)>();
             var laneLines = new List<Line>();
@@ -87,6 +125,14 @@ namespace Nolane
                     case "title":
                     case "music":
                         if (words.Length < 2) throw Error(lineNo, $"{words[0]} のあとに名前を書きます");
+                        continue;
+                    case "difficulty":
+                        if (words.Length != 2 || !TryParseDifficulty(words[1], out _))
+                            throw Error(lineNo, "difficulty は easy / normal / hard のどれかで書きます");
+                        continue;
+                    case "level":
+                        if (words.Length != 2 || !TryParseLevel(words[1], out _))
+                            throw Error(lineNo, "level は 1〜10.9 を 0.1 刻みで書きます（例 7、7.5、10.9）");
                         continue;
                     case "bpm":
                         chart.Bpm = ParseDouble(line.Substring(3), lineNo);
