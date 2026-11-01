@@ -50,6 +50,8 @@ namespace Nolane
             new Color(0.62f, 0.68f, 1.00f),
         };
         private static readonly Color AnyColor = new Color(1f, 0.70f, 0.0f);
+        // Pノーツの枠の色。どのレーンの色とも紛れないようにする（本体はレーンの色のまま）
+        private static readonly Color PNoteFrameColor = new Color(1f, 0.25f, 0.95f);
         // 難易度 Easy Normal Hard の色
         private static readonly Color[] DifficultyColors =
         {
@@ -132,8 +134,16 @@ namespace Nolane
         private string _listWarning;
         private AudioSource _audio;
         private AudioSource _sfx;
-        private AudioClip _keyTick;
-        private AudioClip _anyTick;
+        private AudioClip _emptyTapSound;
+        private AudioClip _perfectSound;
+        private AudioClip _greatSound;
+        private AudioClip _goodSound;
+        // 同時押しのずれで同じ音が重なると耳障りなので、この間隔（秒）より近い音は鳴らし直さない
+        private const double SfxRetriggerGuard = 0.04;
+        private double _lastHitSoundAt = double.NegativeInfinity;
+        private double _lastSoundAt = double.NegativeInfinity;
+        // このフレームの押下で取れたノーツの最も良い判定
+        private Grade _pressGrade = Grade.None;
         private Camera _camera;
         // プレイ画面は 16:9 の RenderTexture に描き、外側にはそれをぼかして引き伸ばしたものを敷く。
         // 16:9 の外に置いたものはどこにも映らない
@@ -181,8 +191,10 @@ namespace Nolane
             _audio.volume = 0.75f;
             _sfx = gameObject.AddComponent<AudioSource>();
             _sfx.playOnAwake = false;
-            _keyTick = CreateTick("KeyTick", 1900f, 0.3f);
-            _anyTick = CreateTick("AnyTick", 950f, 0.45f);
+            _emptyTapSound = CreateNoiseSound("EmptyTap", 100f, 2000f, 180f, 0.2f);
+            _perfectSound = CreateNoiseSound("HitPerfect", 2500f, 9000f, 45f, 0.5f);
+            _greatSound = CreateNoiseSound("HitGreat", 1000f, 4000f, 70f, 0.45f);
+            _goodSound = CreateNoiseSound("HitGood", 250f, 1200f, 100f, 0.42f);
             SetupCamera();
             _hiSpeed = Mathf.Clamp(PlayerPrefs.GetFloat(HiSpeedPref, _hiSpeed), MinHiSpeed, MaxHiSpeed);
             _offsetMs = Mathf.Clamp(PlayerPrefs.GetInt(OffsetPref, 0), -MaxOffsetMs, MaxOffsetMs);
@@ -444,6 +456,12 @@ namespace Nolane
                 var noteColor = lane.Color;
                 view.Head = Quad(view.Root.transform, "Head", Color.Lerp(noteColor, Color.white, 0.25f), 3);
                 view.Head.transform.localScale = new Vector3(width * 0.92f, note.Combo >= 25 ? 0.42f : 0.26f, 1);
+                if (note.Kind == NoteKind.PNote)
+                {
+                    // Head の子なので、Head より一回り大きい分が枠として見える
+                    var frame = Quad(view.Head.transform, "Frame", PNoteFrameColor, 2);
+                    frame.transform.localScale = new Vector3(1.08f, 1.6f, 1);
+                }
                 if (note.Kind == NoteKind.Hold)
                 {
                     var bodyColor = noteColor;
@@ -482,6 +500,10 @@ namespace Nolane
                 _lastDelta = p.Delta;
                 _lastGradeAt = _now;
             }
+            // 判定音は押下で取れたノーツにだけ鳴らす（HOLD の途中判定点と MISS は無音）
+            if (p.Kind == PointKind.Press && p.Result != Grade.Miss &&
+                (_pressGrade == Grade.None || p.Result < _pressGrade))
+                _pressGrade = p.Result;
         }
 
         private void Update()
@@ -537,6 +559,7 @@ namespace Nolane
                 _judge.Press(k, _judgeNow);
             if (otherHit)
                 _judge.Press(-2, _judgeNow);
+            PlayInputSound(keyHits.Count > 0 || otherHit);
             _judge.Update(_judgeNow, IsLaneHeld);
 
             UpdateLanes();
@@ -563,7 +586,7 @@ namespace Nolane
 
         private readonly List<int> _keyHits = new List<int>();
 
-        // このフレームの新規押下を集めて打鍵音を鳴らす。任意キーレーンの HOLD 用に最後の入力時刻も記録する
+        // このフレームの新規押下を集める。任意キーレーンの HOLD 用に最後の入力時刻も記録する
         private void PollPresses(Keyboard kb, double now, out List<int> keyHits, out bool otherHit)
         {
             _keyHits.Clear();
@@ -583,10 +606,40 @@ namespace Nolane
                 if (button.wasPressedThisFrame)
                     otherHit = true;
 
-            if (_keyHits.Count > 0) _sfx.PlayOneShot(_keyTick, _sfxVolume);
-            if (otherHit) _sfx.PlayOneShot(_anyTick, _sfxVolume);
             if (_keyHits.Count > 0 || otherHit || (kb != null && IsAnyInputHeld(kb)))
                 _lastAnyInputAt = now;
+        }
+
+        // このフレームの入力の音を1つだけ鳴らす。ノーツを取れていれば判定音、取れていなければ空打ち音
+        private void PlayInputSound(bool pressed)
+        {
+            double t = Time.unscaledTimeAsDouble;
+            if (_pressGrade != Grade.None)
+            {
+                if (t - _lastHitSoundAt >= SfxRetriggerGuard)
+                {
+                    _sfx.PlayOneShot(HitSoundOf(_pressGrade), _sfxVolume);
+                    _lastHitSoundAt = t;
+                    _lastSoundAt = t;
+                }
+            }
+            else if (pressed && t - _lastSoundAt >= SfxRetriggerGuard)
+            {
+                _sfx.PlayOneShot(_emptyTapSound, _sfxVolume);
+                _lastSoundAt = t;
+            }
+            _pressGrade = Grade.None;
+        }
+
+        private AudioClip HitSoundOf(Grade grade)
+        {
+            switch (grade)
+            {
+                case Grade.PerfectPlus:
+                case Grade.Perfect: return _perfectSound;
+                case Grade.Great: return _greatSound;
+                default: return _goodSound;
+            }
         }
 
         // dspTime は音声バッファ単位でしか進まないので、フレーム時間で補間しつつ追従させる
@@ -693,7 +746,36 @@ namespace Nolane
                 yield return touch.primaryTouch.press;
         }
 
-        // 打鍵音を生成する。専用キーは高めのクリック、それ以外の入力は低めのクリック
+        // 判定音と空打ち音を生成する。音階に聞こえないよう、音程のないノイズの帯域と減衰の速さだけで音色を分ける。
+        // 帯域は lowHz〜highHz、良い判定ほど明るく長い。重なっても割れにくいよう歪ませず、音量に余裕を残す
+        private static AudioClip CreateNoiseSound(string name, float lowHz, float highHz, float decay, float peak)
+        {
+            int rate = AudioSettings.outputSampleRate;
+            // 減衰が -60dB になるまでの長さ
+            var data = new float[(int)(rate * 6.9f / decay)];
+            var rng = new System.Random(1);
+            float lowCoef = 1 - Mathf.Exp(-2 * Mathf.PI * lowHz / rate);
+            float highCoef = 1 - Mathf.Exp(-2 * Mathf.PI * highHz / rate);
+            float low = 0, high = 0, max = 0;
+            for (int i = 0; i < data.Length; i++)
+            {
+                float t = (float)i / rate;
+                float white = (float)(rng.NextDouble() * 2 - 1);
+                low += lowCoef * (white - low);
+                high += highCoef * (white - high);
+                data[i] = (high - low) * Mathf.Exp(-t * decay);
+                max = Mathf.Max(max, Mathf.Abs(data[i]));
+            }
+            // 最大音量を peak に揃え、末尾でプツッと鳴らないようフェードアウトする
+            int fade = rate * 5 / 1000;
+            for (int i = 0; i < data.Length; i++)
+                data[i] *= peak / max * Mathf.Clamp01((float)(data.Length - 1 - i) / fade);
+            var clip = AudioClip.Create(name, data.Length, 1, rate, false);
+            clip.SetData(data, 0);
+            return clip;
+        }
+
+        // メトロノームのクリック音を生成する
         private static AudioClip CreateTick(string name, float frequency, float noise)
         {
             int rate = AudioSettings.outputSampleRate;
@@ -788,7 +870,7 @@ namespace Nolane
                 var note = view.Note;
                 float width = _chart.Lanes[note.Lane].Width;
                 float y0 = Y(note.Lane, note.Time);
-                float y1 = note.Kind == NoteKind.Tap ? y0 : Y(note.Lane, note.EndTime);
+                float y1 = note.Kind != NoteKind.Hold ? y0 : Y(note.Lane, note.EndTime);
 
                 // HOLD は終点に判定がないので、帯は終点まで描く
                 bool done = note.Kind != NoteKind.Hold || _now > note.EndTime;
@@ -802,6 +884,7 @@ namespace Nolane
                 switch (note.Kind)
                 {
                     case NoteKind.Tap:
+                    case NoteKind.PNote:
                         view.Head.transform.localPosition = new Vector3(0, y0, 0);
                         break;
                     case NoteKind.Hold:

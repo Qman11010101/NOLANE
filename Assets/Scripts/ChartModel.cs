@@ -8,6 +8,8 @@ namespace Nolane
     {
         Tap,
         Hold,
+        // 押せば必ず PERFECT+、押せなければ MISS
+        PNote,
     }
 
     // 譜面の難易度。1曲（同じ music を指す譜面）に Easy / Normal / Hard を1つずつ持てる

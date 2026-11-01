@@ -15,7 +15,7 @@ namespace Nolane
 
     public enum PointKind
     {
-        // TAP と HOLD 始点: 新規押下の時刻で5段階判定
+        // TAP と HOLD 始点: 新規押下の時刻で5段階判定。Pノーツ: 押せば PERFECT+、押さなければ MISS
         Press,
         // HOLD 途中判定点: その時刻に押していれば最高判定
         Held,
@@ -83,6 +83,7 @@ namespace Nolane
                 switch (note.Kind)
                 {
                     case NoteKind.Tap:
+                    case NoteKind.PNote:
                         Add(note, PointKind.Press, note.Time, note.Combo);
                         break;
                     case NoteKind.Hold:
@@ -197,7 +198,8 @@ namespace Nolane
                     // 異なる時刻のノーツの巻き込みは PERFECT 以上の範囲に限定
                     bool sweep = nearestGrade <= Grade.Perfect && Math.Abs(delta) <= PerfectWindow;
                     if (sameTime || sweep)
-                        Resolve(p, GradeOf(delta), delta);
+                        // Pノーツは判定幅内で押せばタイミングによらず PERFECT+
+                        Resolve(p, p.Note.Kind == NoteKind.PNote ? Grade.PerfectPlus : GradeOf(delta), delta);
                 }
             }
             AdvanceCursor();

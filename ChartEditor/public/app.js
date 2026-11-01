@@ -9,6 +9,8 @@ import { HIDDEN_ALPHA, appearItems, showFrom, hideAt, visibilityRuns } from './v
 // 専用キーの番号 0〜5（S D F J K L）の色。1〜4 が標準、0 と 5 は特殊な用途の追加キー
 const KEY_COLORS = ['#61e0cc', '#4fc2f7', '#f58fb0', '#ffd64f', '#a6d6a6', '#9eadff'];
 const ANY_COLOR = '#ffb300';
+// Pノーツの枠の色（本体はレーンの色のまま）
+const P_FRAME_COLOR = '#ff40f2';
 const KEY_NAMES = 'SDFJKL';
 const MOTION_COLORS = {
   pos: '#4fc3f7', x: '#4fc3f7', y: '#4fc3f7', rot: '#ffb74d', scale: '#81c784', sy: '#81c784',
@@ -24,7 +26,7 @@ const MOTION_COL_W = 132;
 const GROUP_GAP = 14;
 const SUBGROUP_GAP = 5;
 const HEAD_H = 9;
-const TOOLS = ['select', 'tap', 'hold', 'speed'];
+const TOOLS = ['select', 'tap', 'hold', 'speed', 'p'];
 // [ ] で切り替える分割。ほかの分割（1980 まで）は欄に直接入れる
 const SNAPS = [4, 8, 12, 16, 24, 32, 48, 64, 96, 128, 192, 256, 384, 512, 768, 1024, 1536, 1920, 1980];
 // ゲーム画面（NolaneGame.cs）の寸法
@@ -456,6 +458,10 @@ function drawNote(n, alpha = 1) {
     g.fillRect(x + 2, yEnd - 1, w - 4, 2);
   }
   g.globalAlpha = alpha;
+  if (n.kind === 'p') {
+    g.fillStyle = P_FRAME_COLOR;
+    g.fillRect(x, y - HEAD_H / 2 - 3, w, HEAD_H + 6);
+  }
   g.fillStyle = color;
   g.fillRect(x + 2, y - HEAD_H / 2, w - 4, HEAD_H);
   if (n.combo !== 1) {
@@ -488,8 +494,8 @@ function drawNotes(bottom, top) {
 function drawHover() {
   const h = state.hover;
   if (!h || state.drag || audio.playing) return;
-  if (h.area === 'lanes' && ['tap', 'hold'].includes(state.tool) && !h.note) {
-    const len = state.tool === 'tap' ? 0 : snapStep();
+  if (h.area === 'lanes' && ['tap', 'hold', 'p'].includes(state.tool) && !h.note) {
+    const len = state.tool === 'hold' ? snapStep() : 0;
     drawNote({ lane: h.lane, tick: h.tick, len, kind: state.tool, combo: 1 }, 0.4);
   } else if (h.area === 'speed' || (h.area === 'lanes' && state.tool === 'speed')) {
     const y = tickToY(h.tick);
@@ -627,7 +633,7 @@ function drawStage() {
       const n = c.note;
       const y0 = (c.s0 - sNow) * unit;
       const y1 = (c.s1 - sNow) * unit;
-      if (y0 > LANE_LENGTH || (n.kind === 'tap' ? y0 < -0.3 : c.end < now)) continue;
+      if (y0 > LANE_LENGTH || (n.kind !== 'hold' ? y0 < -0.3 : c.end < now)) continue;
       if (n.kind === 'hold') {
         sg.fillStyle = color;
         sg.globalAlpha = 0.55;
@@ -637,8 +643,12 @@ function drawStage() {
         sg.globalAlpha = 1;
       }
       if (y0 >= -0.3) {
-        sg.fillStyle = color;
         const hh = n.combo >= 25 ? 0.42 : 0.26;
+        if (n.kind === 'p') {
+          sg.fillStyle = P_FRAME_COLOR;
+          sg.fillRect(-width * 0.497, y0 - hh * 0.8, width * 0.994, hh * 1.6);
+        }
+        sg.fillStyle = color;
         sg.fillRect(-width * 0.46, y0 - hh / 2, width * 0.92, hh);
       }
     }
@@ -751,13 +761,13 @@ function updatePanels() {
   $('sel-speed-targets').disabled = !speeds.length;
   const len = same('len');
   $('sel-length').value = len ? formatNumber(len / snapStep()) : '';
-  $('sel-length').disabled = !notes.length || notes.every((n) => n.kind === 'tap');
+  $('sel-length').disabled = !notes.length || notes.every((n) => n.kind !== 'hold');
   $('sel-length-unit').textContent = `${state.snap}分`;
   const combo = same('combo');
   $('sel-combo').value = combo ?? '';
 
   if (!chart) return;
-  const counts = { tap: 0, hold: 0 };
+  const counts = { tap: 0, hold: 0, p: 0 };
   let comboSum = 0;
   let lastEnd = 0;
   for (const n of chart.notes) {
@@ -768,7 +778,7 @@ function updatePanels() {
   }
   const stats = [
     ['ノーツ', chart.notes.length],
-    ['TAP / HOLD', `${counts.tap} / ${counts.hold}`],
+    ['TAP / HOLD / P', `${counts.tap} / ${counts.hold} / ${counts.p}`],
     ['コンボ合計', comboSum],
     ['レーン', lanes().length],
     ['演出の行', chart.motions.length],
@@ -1279,7 +1289,7 @@ function addNote(lane, tick, kind) {
   const exists = state.chart.notes.find((n) => n.lane === lane && n.tick === tick);
   if (exists) return exists;
   const combo = Math.max(0, Math.floor(Number($('combo').value) || 0));
-  const note = { lane, tick, len: kind === 'tap' ? 0 : snapStep(), kind, combo };
+  const note = { lane, tick, len: kind === 'hold' ? snapStep() : 0, kind, combo };
   state.chart.notes.push(note);
   return note;
 }
@@ -1492,7 +1502,7 @@ canvas.addEventListener('mousedown', (e) => {
     state.selection.clear();
     const note = addNote(h.lane, h.tick, state.tool);
     state.selection.add(note);
-    state.drag = note.kind === 'tap' ? { type: 'place', before } : { type: 'resize', note, before };
+    state.drag = note.kind !== 'hold' ? { type: 'place', before } : { type: 'resize', note, before };
   }
   updatePanels();
   render();
@@ -2204,7 +2214,7 @@ numberInput('sel-length', (v) => {
   const len = Math.round(v) * snapStep();
   if (len <= 0) return updatePanels();
   edit(() => {
-    for (const n of selectedNotes()) if (n.kind !== 'tap') n.len = len;
+    for (const n of selectedNotes()) if (n.kind === 'hold') n.len = len;
   });
 });
 numberInput('sel-combo', (v) => {
@@ -2238,7 +2248,7 @@ $('sel-kind').addEventListener('change', () => {
   edit(() => {
     for (const n of selectedNotes()) {
       n.kind = kind;
-      if (kind === 'tap') n.len = 0;
+      if (kind !== 'hold') n.len = 0;
       else if (!n.len) n.len = snapStep();
     }
   });

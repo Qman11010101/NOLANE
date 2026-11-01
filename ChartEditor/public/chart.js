@@ -12,7 +12,7 @@ export { TPB, MAX_DIVISION, ChartError, formatNumber, gcd, buildLayout, laneSpec
 export { MAX_SETS, MAX_ANY_LANES, DIFFICULTIES, DEFAULT_DIFFICULTY, DIFFICULTY_NAMES, MIN_LEVEL, MAX_LEVEL, parseLevel, formatLevel } from './common.js';
 export { applyEase, buildScrolls } from './layout.js';
 
-const ITEM = /^(d-\d+(?:-\d+)?|a-\d+)(?:h(\d+))?(?:x(\d+))?$/;
+const ITEM = /^(d-\d+(?:-\d+)?|a-\d+)(?:h(\d+)|(p))?(?:x(\d+))?$/;
 // 曲の情報の行（値は行の残り全部）
 const SONG_KEYS = ['title', 'music'];
 // 譜面の難易度とレベルの行。値は1語
@@ -267,7 +267,7 @@ export function parseChart(text) {
         for (const item of slot.split('+')) {
           const m = ITEM.exec(item);
           if (!m) throw new ChartError(lineNo, `ノーツ '${item}' が読めません`);
-          const note = { lane: parseLaneName(m[1], lineNo).id, tick: bar * TPB + s * step, len: 0, kind: 'tap', combo: m[3] ? Number(m[3]) : 1 };
+          const note = { lane: parseLaneName(m[1], lineNo).id, tick: bar * TPB + s * step, len: 0, kind: m[3] ? 'p' : 'tap', combo: m[4] ? Number(m[4]) : 1 };
           if (m[2]) {
             const length = Number(m[2]);
             if (length <= 0) throw new ChartError(lineNo, `'${item}' の長さが 0 です`);
@@ -316,6 +316,7 @@ function formatSlots(notes, bar, preferred, order, names) {
   for (const n of [...notes].sort((a, b) => order.get(a.lane) - order.get(b.lane))) {
     let item = names.get(n.lane) ?? n.lane;
     if (n.kind === 'hold') item += `h${n.len / step}`;
+    else if (n.kind === 'p') item += 'p';
     if (n.combo !== 1) item += `x${n.combo}`;
     slots[(n.tick - base) / step].push(item);
   }

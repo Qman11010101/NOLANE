@@ -124,6 +124,7 @@ namespace Nolane
             }
 
             PollPresses(kb, _calTime, out var keyHits, out bool otherHit);
+            PlayInputSound(keyHits.Count > 0 || otherHit);
             if (keyHits.Count > 0 || otherHit)
             {
                 double nearest = System.Math.Round(_calTime / CalibrationInterval);

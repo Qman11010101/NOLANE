@@ -22,7 +22,7 @@ namespace Nolane
     public static class ChartLoader
     {
         private static readonly Regex ItemPattern =
-            new Regex(@"^(d-\d+(?:-\d+)?|a-\d+)(?:h(\d+))?(?:x(\d+))?$", RegexOptions.Compiled);
+            new Regex(@"^(d-\d+(?:-\d+)?|a-\d+)(?:h(\d+)|(p))?(?:x(\d+))?$", RegexOptions.Compiled);
         private static readonly Regex LaneNamePattern = new Regex(@"^(?:d-(\d+)(?:-(\d+))?|a-(\d+))$", RegexOptions.Compiled);
         private static readonly Regex GroupName = new Regex(@"^[A-Za-z_][A-Za-z0-9_]+$", RegexOptions.Compiled);
         private static readonly Regex LevelPattern = new Regex(@"^([0-9]{1,2})(?:\.([0-9]))?$", RegexOptions.Compiled);
@@ -241,10 +241,10 @@ namespace Nolane
 
             var note = new Note
             {
-                Kind = NoteKind.Tap,
+                Kind = m.Groups[3].Success ? NoteKind.PNote : NoteKind.Tap,
                 Lane = lane,
                 Time = offset + beat * beatSec,
-                Combo = m.Groups[3].Success ? long.Parse(m.Groups[3].Value, CultureInfo.InvariantCulture) : 1,
+                Combo = m.Groups[4].Success ? long.Parse(m.Groups[4].Value, CultureInfo.InvariantCulture) : 1,
             };
             if (m.Groups[2].Success)
             {

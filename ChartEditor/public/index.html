@@ -31,6 +31,7 @@
       <button data-tool="tap" title="TAP を置く (2)">TAP</button>
       <button data-tool="hold" title="HOLD を置く。上へドラッグで長さ (3)">HOLD</button>
       <button data-tool="speed" title="速度変化を置く (4)">速度</button>
+      <button data-tool="p" title="Pノーツを置く。押せば必ず PERFECT+ (5)">P</button>
     </div>
     <div class="group">
       <label class="field">分割
@@ -311,6 +312,7 @@
             <option value="">—</option>
             <option value="tap">TAP</option>
             <option value="hold">HOLD</option>
+            <option value="p">P</option>
           </select>
         </div>
         <div class="row"><label for="sel-length">長さ（<span id="sel-length-unit">16分</span>）</label><input id="sel-length" type="number" min="1" step="1"></div>
@@ -339,7 +341,7 @@
           <dt>ホイール</dt><dd>スクロール（Ctrl で拡大）</dd>
           <dt>Space</dt><dd>再生 / 停止</dd>
           <dt>Enter</dt><dd>停止して再生前の位置へ</dd>
-          <dt>1〜4</dt><dd>ツール切り替え</dd>
+          <dt>1〜5</dt><dd>ツール切り替え</dd>
           <dt>[ ]</dt><dd>分割を変える（欄に直接入れれば 1980 分まで）</dd>
           <dt>↑ ↓</dt><dd>1分割ずつ移動（PageUp/Down で1小節）</dd>
           <dt>Ctrl+↑↓←→</dt><dd>選択を動かす</dd>

@@ -110,6 +110,19 @@ test('空の小節は行ごと消え、コメントは残る', () => {
   assert.match(text, /# ドロップへのリフ/);
 });
 
+test('Pノーツを読み書きできる', () => {
+  const chart = parseChart(newChart());
+  chart.notes.push({ lane: 'd-1-1', tick: TPB, len: 0, kind: 'p', combo: 1 });
+  chart.notes.push({ lane: 'd-1-2', tick: TPB, len: 0, kind: 'p', combo: 10 });
+  const text = serializeChart(chart);
+  assert.match(text, /^1:  d-1p\+d-2px10 /m);
+  assert.equal(summary(parseChart(text)), summary(chart));
+});
+
+test('HOLD の長さと p は同時に書けない', () => {
+  assert.throws(() => parseChart(`${newChart()}\n1:  d-1h4p\n`), /読めません/);
+});
+
 test('新しい譜面にノーツを書ける', () => {
   const chart = parseChart(newChart());
   assert.equal(chart.title, 'テスト');
