@@ -58,10 +58,14 @@ namespace Nolane
                 else if (line.StartsWith("music ", StringComparison.Ordinal)) info.Music = line.Substring(6).Trim();
                 else if (line.StartsWith("bpm ", StringComparison.Ordinal))
                     double.TryParse(line.Substring(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out info.Bpm);
-                else if (line.StartsWith("difficulty ", StringComparison.Ordinal) && TryParseDifficulty(line.Substring(11).Trim(), out var difficulty))
-                    info.Difficulty = difficulty;
-                else if (line.StartsWith("level ", StringComparison.Ordinal) && TryParseLevel(line.Substring(6).Trim(), out int level))
-                    info.Level = level;
+                else
+                {
+                    // 難易度とレベルは Load と同じく空白（タブも）で区切って読む
+                    var words = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                    if (words.Length != 2) continue;
+                    if (words[0] == "difficulty" && TryParseDifficulty(words[1], out var difficulty)) info.Difficulty = difficulty;
+                    else if (words[0] == "level" && TryParseLevel(words[1], out int level)) info.Level = level;
+                }
             }
             return info;
         }

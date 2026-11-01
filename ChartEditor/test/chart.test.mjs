@@ -361,3 +361,9 @@ test('新しい譜面の雛形に難易度とレベルを書ける', () => {
   assert.equal(chart.level, 3);
   assert.match(newChartText({ title: 'テスト', music: 'Test', difficulty: 'easy', level: 3 }), /\ndifficulty easy\nlevel 3\.0\n/);
 });
+
+test('難易度とレベルはタブで区切っても読める（ChartLoader.ReadInfo と同じ）', () => {
+  const chart = parseChart(newChart().replace('bpm', 'difficulty\thard\nlevel\t9.5\nbpm'));
+  assert.equal(chart.difficulty, 'hard');
+  assert.equal(chart.level, 9.5);
+});
