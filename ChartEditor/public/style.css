@@ -91,14 +91,22 @@ main {
 .side {
   width: 340px;
   flex-shrink: 0;
-  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
   background: var(--panel);
   border-left: 1px solid var(--line);
-  padding: 4px 12px 12px;
+}
+
+.side-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 12px 12px;
 }
 
 .side section { border-bottom: 1px solid var(--line); padding: 8px 0; }
 .side section:last-child { border-bottom: 0; }
+.side .preview { flex-shrink: 0; padding: 12px 12px 8px; }
 .side h2 { font-size: 12px; margin: 0 0 6px; color: var(--muted); font-weight: 600; letter-spacing: 0.04em; }
 .row { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 4px 0; }
 .row label { color: var(--muted); }
