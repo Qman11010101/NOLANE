@@ -26,6 +26,7 @@ namespace Nolane
         private void StartCalibration()
         {
             _audio.Stop();
+            StopPreview();
             if (_world != null)
                 Destroy(_world.gameObject);
             _lanes.Clear();

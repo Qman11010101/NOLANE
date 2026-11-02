@@ -149,6 +149,8 @@ namespace Nolane
     public sealed class Chart
     {
         public string Title;
+        // 書いていなければ null
+        public string Artist;
         // Resources/Music の音声ファイル名
         public string Music;
         public Difficulty Difficulty = Difficulty.Normal;

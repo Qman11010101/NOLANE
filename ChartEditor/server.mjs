@@ -59,12 +59,12 @@ async function findMusic(name) {
   return null;
 }
 
-// 譜面の title / music / difficulty / level 行（ChartLoader.ReadInfo と同じ読み方。読めない難易度・レベルは書いていない扱い）
+// 譜面の title / artist / music / difficulty / level / preview 行（ChartLoader.ReadInfo と同じ読み方。読めない難易度・レベルは書いていない扱い）
 function readInfo(text, name) {
-  const info = { title: name, music: name, difficulty: DEFAULT_DIFFICULTY, level: null };
+  const info = { title: name, artist: null, music: name, difficulty: DEFAULT_DIFFICULTY, level: null, preview: null };
   for (const raw of text.split('\n')) {
     const line = raw.replace(/#.*/, '').trim();
-    const m = /^(title|music|difficulty|level)\s+(.+)$/.exec(line);
+    const m = /^(title|artist|music|difficulty|level|preview)\s+(.+)$/.exec(line);
     if (!m) continue;
     const value = m[2].trim();
     try {

@@ -1,7 +1,7 @@
 import {
   TPB, MAX_DIVISION, ITEM_KINDS, parseChart, serializeChart, newChartText, findOverlaps, buildLayout, parseItemLine, formatItem,
-  rebase, tickToSec, secToTick, formatNumber, laneSpec, isSupportedDivision, parseLanes, MAX_SETS, MAX_ANY_LANES, applyEase, buildScrolls,
-  DIFFICULTIES, DEFAULT_DIFFICULTY, DIFFICULTY_NAMES, parseLevel, formatLevel,
+  rebase, tickToSec, secToTick, previewSeconds, formatNumber, laneSpec, isSupportedDivision, parseLanes, MAX_SETS, MAX_ANY_LANES, applyEase, buildScrolls,
+  DEFAULT_PREVIEW, DIFFICULTIES, DEFAULT_DIFFICULTY, DIFFICULTY_NAMES, parseLevel, formatLevel,
 } from './chart.js';
 import { HIDDEN_ALPHA, appearItems, showFrom, hideAt, visibilityRuns } from './visibility.js';
 
@@ -739,6 +739,8 @@ function updatePanels() {
   if (document.activeElement !== $('offset')) $('offset').value = chart ? chart.offset : '';
   if (document.activeElement !== $('title')) $('title').value = chart?.title ?? '';
   $('title').placeholder = state.name ?? '';
+  if (document.activeElement !== $('artist')) $('artist').value = chart?.artist ?? '';
+  updateSongPreviewPanel();
   $('difficulty').value = chart?.difficulty ?? DEFAULT_DIFFICULTY;
   if (document.activeElement !== $('level')) $('level').value = chart?.level != null ? formatLevel(chart.level) : '';
   $('difficulty-info').textContent = chart ? difficultyInfo(chart) : '';
@@ -1196,8 +1198,8 @@ function changeVisibility(show) {
 const isDirty = () => state.chart && serializeChart(state.chart) !== state.savedText;
 
 function snapshot() {
-  const { title, music, difficulty, level, notes, speeds, bpm, offset, lanes: laneItems, groups, motions } = state.chart;
-  return JSON.stringify({ title, music, difficulty, level, notes, speeds, bpm, offset, lanes: laneItems, groups, motions });
+  const { title, artist, music, difficulty, level, preview, notes, speeds, bpm, offset, lanes: laneItems, groups, motions } = state.chart;
+  return JSON.stringify({ title, artist, music, difficulty, level, preview, notes, speeds, bpm, offset, lanes: laneItems, groups, motions });
 }
 
 function restore(text) {
@@ -1656,8 +1658,34 @@ function computePeaks(buffer) {
 
 const currentSec = () => audio.startSec + (audio.ctx.currentTime - audio.startCtxTime) * audio.rate;
 
+// 曲選択のプレビュー区間をゲームと同じようにループして聴く（タイムラインの再生とは別に鳴らす）
+function startSongPreview() {
+  stopSongPreview();
+  if (!state.chart || !audio.buffer) return;
+  stop();
+  const ctx = ensureAudio();
+  ctx.resume();
+  const { start, end } = previewSeconds(state.chart, audio.buffer.duration);
+  const source = ctx.createBufferSource();
+  source.buffer = audio.buffer;
+  source.loop = true;
+  source.loopStart = start;
+  source.loopEnd = end;
+  source.connect(audio.gain);
+  source.start(ctx.currentTime + 0.05, start);
+  audio.previewSource = source;
+  $('song-preview-loop').textContent = '■ 試聴を止める';
+}
+
+function stopSongPreview() {
+  audio.previewSource?.stop();
+  audio.previewSource = null;
+  $('song-preview-loop').textContent = '▶ ループで試聴';
+}
+
 function play() {
   if (!state.chart || audio.playing) return;
+  stopSongPreview();
   const ctx = ensureAudio();
   ctx.resume();
   audio.rate = Number($('rate').value);
@@ -1729,6 +1757,7 @@ const musicOf = () => state.chart?.music ?? state.name;
 async function loadMusic(name) {
   stop();
   audio.musicName = name;
+  stopSongPreview();
   audio.buffer = null;
   audio.peaks = null;
   const info = $('music-info');
@@ -1910,6 +1939,9 @@ function updateNewDialog() {
   $('new-music-name-row').hidden = !upload;
 }
 
+// 同じ曲の譜面のうち、曲の情報を引き継ぐ元
+const songMainChart = (siblings) => siblings.find((c) => c.difficulty === DEFAULT_DIFFICULTY) ?? siblings[0];
+
 // 音声を選び直したら、まだない難易度を選び、曲名と譜面ファイル名の欄を埋める（手で直した欄はそのまま）。
 // 今ある曲なら曲名はその曲の譜面から取る。ファイル名は「<名前>_<難易度>」にする
 function suggestNewNames(base, { pickDifficulty = true } = {}) {
@@ -1920,7 +1952,7 @@ function suggestNewNames(base, { pickDifficulty = true } = {}) {
     $('new-difficulty').value = free ?? DEFAULT_DIFFICULTY;
   }
   const difficulty = $('new-difficulty').value;
-  const main = siblings.find((c) => c.difficulty === DEFAULT_DIFFICULTY) ?? siblings[0];
+  const main = songMainChart(siblings);
   const title = main?.title ?? base;
   // 今ある譜面の名前から難易度の部分を除いたものを元にする（Dogbite → Dogbite_Easy）
   const stem = main ? main.name.replace(/[_-](easy|normal|hard)$/i, '') : safeName(base);
@@ -1990,7 +2022,8 @@ async function submitNewChart() {
       const res = await fetch(`/api/music?name=${encodeURIComponent(musicName)}&ext=${encodeURIComponent(ext)}`, { method: 'PUT', body: file });
       if (!res.ok) return fail((await res.json()).error);
     }
-    const text = newChartText({ title, music: musicName, difficulty, level, bpm, offset });
+    const main = songMainChart(chartList.filter((c) => c.music === musicName));
+    const text = newChartText({ title, artist: main?.artist, music: musicName, difficulty, level, preview: main?.preview, bpm, offset });
     const res = await fetch(`/api/chart?name=${encodeURIComponent(name)}&create=1`, { method: 'PUT', body: text });
     if (!res.ok) return fail((await res.json()).error);
   } finally {
@@ -2187,9 +2220,57 @@ $('title').addEventListener('change', () => {
   if (!state.chart || title.includes('#')) return updatePanels();
   edit(() => (state.chart.title = title || null));
 });
+$('artist').addEventListener('change', () => {
+  const artist = $('artist').value.trim();
+  if (!state.chart || artist.includes('#')) return updatePanels();
+  edit(() => (state.chart.artist = artist || null));
+});
 $('music').addEventListener('change', () => {
   if (!state.chart) return;
   edit(() => (state.chart.music = $('music').value));
+});
+
+// プレビュー区間の欄。空の欄は既定の値（placeholder）を指す
+function updateSongPreviewPanel() {
+  const preview = state.chart?.preview;
+  const [bar, pos] = preview ? tickWords(preview.tick) : ['', ''];
+  const len = preview ? formatNumber((preview.len / TPB) * 16) : '';
+  for (const [id, value] of [['song-preview-bar', bar], ['song-preview-pos', pos], ['song-preview-len', len]]) {
+    if (document.activeElement !== $(id)) $(id).value = value;
+  }
+  $('song-preview-reset').disabled = !preview;
+}
+
+function setSongPreview(preview) {
+  edit(() => (state.chart.preview = preview));
+  // 試聴中なら新しい区間で聴き直す
+  if (audio.previewSource) startSongPreview();
+}
+
+for (const id of ['song-preview-bar', 'song-preview-pos', 'song-preview-len']) {
+  $(id).addEventListener('change', () => {
+    if (!state.chart) return;
+    const [bar, pos, len] = ['song-preview-bar', 'song-preview-pos', 'song-preview-len'].map((i) => $(i).value.trim());
+    if (!bar && !pos && !len) return setSongPreview(null);
+    const defaults = state.chart.preview ?? DEFAULT_PREVIEW;
+    const [defaultBar, defaultPos] = tickWords(defaults.tick);
+    const b = Number(bar || defaultBar);
+    const p = Number(pos || defaultPos);
+    const l = len ? Number(len) : (defaults.len / TPB) * 16;
+    if (!(b >= 0) || !(p >= 0) || !(l > 0)) return updatePanels();
+    setSongPreview({ tick: (b + p / 16) * TPB, len: (l * TPB) / 16 });
+  });
+}
+$('song-preview-now').addEventListener('click', () => {
+  if (!state.chart) return;
+  setSongPreview({ tick: snapTick(Math.max(0, state.viewTick)), len: (state.chart.preview ?? DEFAULT_PREVIEW).len });
+});
+$('song-preview-reset').addEventListener('click', () => {
+  if (state.chart) setSongPreview(null);
+});
+$('song-preview-loop').addEventListener('click', () => {
+  if (audio.previewSource) stopSongPreview();
+  else startSongPreview();
 });
 $('difficulty').addEventListener('change', () => {
   if (!state.chart) return;

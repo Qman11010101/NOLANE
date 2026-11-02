@@ -289,6 +289,7 @@
       <section>
         <h2>譜面</h2>
         <div class="row"><label for="title">曲名</label><input id="title" type="text" title="曲選択に出す名前（title 行）"></div>
+        <div class="row"><label for="artist">アーティスト</label><input id="artist" type="text" placeholder="未設定" title="曲選択とプレイ画面に出すアーティスト名（artist 行）。空にすると行を消す"></div>
         <div class="row"><label for="music">音声</label><select id="music" title="Assets/Resources/Music の音声（music 行）"></select></div>
         <div class="row"><label for="difficulty">難易度</label><select id="difficulty" title="同じ音声の譜面は1曲にまとまり、Easy / Normal / Hard を1つずつ持てる（difficulty 行。書かなければ Normal）"><option value="easy">Easy</option><option value="normal">Normal</option><option value="hard">Hard</option></select></div>
         <div class="row"><label for="level">レベル</label><input id="level" type="number" min="1" max="10.9" step="0.1" placeholder="未設定" title="1〜10.9 を 0.1 刻み（level 行）。空にすると行を消す"></div>
@@ -296,6 +297,19 @@
         <div class="row"><label for="bpm">BPM</label><input id="bpm" type="number" step="0.01" min="1"></div>
         <div class="row"><label for="offset">offset（秒）</label><input id="offset" type="number" step="0.001"></div>
         <p class="note" id="music-info"></p>
+        <div class="row">
+          <label for="song-preview-bar">プレビュー</label>
+          <span class="song-preview-time">
+            <input id="song-preview-bar" type="number" min="0" step="1" placeholder="0" title="曲選択でループする区間の始まりの小節（preview 行）"><span>小節</span>
+            <input id="song-preview-pos" type="number" min="0" step="1" placeholder="0" title="小節の中の位置（16分の数、小数も可）"><span>/16</span>
+          </span>
+        </div>
+        <div class="row"><label for="song-preview-len">長さ（16分）</label><input id="song-preview-len" type="number" min="1" step="1" placeholder="256" title="ループする区間の長さ（16分の数）。空なら16小節"></div>
+        <div class="buttons">
+          <button id="song-preview-now" title="今の再生位置からの区間にする">再生位置から</button>
+          <button id="song-preview-reset" title="preview 行を消す（小節 0 の頭から16小節）">既定に戻す</button>
+          <button id="song-preview-loop" title="曲選択と同じようにループして聴く">▶ ループで試聴</button>
+        </div>
       </section>
 
       <section>

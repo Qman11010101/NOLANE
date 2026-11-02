@@ -174,7 +174,9 @@ body.wide-side .side { width: 640px; }
 .stepper button { width: 26px; padding: 2px 0; }
 .stepper b { min-width: 28px; text-align: center; }
 .stepper input[type="number"] { width: 56px; }
-#title, .row select#music, .row select#difficulty { width: 170px; }
+#title, #artist, .row select#music, .row select#difficulty { width: 170px; }
+.song-preview-time { display: flex; align-items: center; gap: 4px; }
+.song-preview-time input[type="number"] { width: 56px; }
 
 dialog {
   width: min(480px, calc(100vw - 32px));

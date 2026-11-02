@@ -10,8 +10,13 @@ namespace Nolane
     public struct ChartInfo
     {
         public string Title;
+        // 書いていなければ null
+        public string Artist;
         public string Music;
         public double Bpm;
+        // 曲選択でループするプレビュー区間（秒）
+        public double PreviewStart;
+        public double PreviewLength;
         // 書いていなければ Normal。読めない値も Normal として並べ、プレイしようとしたときに知らせる
         public Difficulty Difficulty;
         // ChartLevel の形（10 倍した整数、0 は未設定）
@@ -29,6 +34,8 @@ namespace Nolane
 
         // 8分間隔の HOLD 途中判定点
         private const double HoldTickBeats = 0.5;
+        // preview がない譜面のプレビュー区間の長さ（16分の数。16小節）
+        private const double DefaultPreviewLength = 256;
         // 専用キーの番号。1〜4 が標準（D F J K）、0 と 5 は特殊な用途の追加キー（S L）
         public const int MinKey = 0;
         public const int MaxKey = 5;
@@ -51,10 +58,12 @@ namespace Nolane
         public static ChartInfo ReadInfo(string text, string name)
         {
             var info = new ChartInfo { Title = name, Music = name, Bpm = 150, Difficulty = Difficulty.Normal, Level = ChartLevel.None };
+            double offset = 0, previewAt = 0, previewLength = DefaultPreviewLength;
             foreach (var raw in text.Split('\n'))
             {
                 string line = StripComment(raw);
                 if (line.StartsWith("title ", StringComparison.Ordinal)) info.Title = line.Substring(6).Trim();
+                else if (line.StartsWith("artist ", StringComparison.Ordinal)) info.Artist = line.Substring(7).Trim();
                 else if (line.StartsWith("music ", StringComparison.Ordinal)) info.Music = line.Substring(6).Trim();
                 else if (line.StartsWith("bpm ", StringComparison.Ordinal))
                     double.TryParse(line.Substring(4).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out info.Bpm);
@@ -62,12 +71,32 @@ namespace Nolane
                 {
                     // 難易度とレベルは Load と同じく空白（タブも）で区切って読む
                     var words = line.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+                    if (words.Length == 4 && words[0] == "preview" && TryParsePreview(words, out double at, out double length))
+                    {
+                        previewAt = at;
+                        previewLength = length;
+                    }
                     if (words.Length != 2) continue;
                     if (words[0] == "difficulty" && TryParseDifficulty(words[1], out var difficulty)) info.Difficulty = difficulty;
                     else if (words[0] == "level" && TryParseLevel(words[1], out int level)) info.Level = level;
+                    else if (words[0] == "offset" && double.TryParse(words[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) offset = value;
                 }
             }
+            double sixteenth = 15.0 / (info.Bpm > 0 ? info.Bpm : 150);
+            info.PreviewStart = offset + previewAt * sixteenth;
+            info.PreviewLength = previewLength * sixteenth;
             return info;
+        }
+
+        // preview <小節> <16分の位置> <長さ>。位置と長さは 16分の数で返す
+        private static bool TryParsePreview(string[] words, out double at, out double length)
+        {
+            at = length = 0;
+            if (!double.TryParse(words[1], NumberStyles.Float, CultureInfo.InvariantCulture, out double bar) || bar < 0) return false;
+            if (!double.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out double pos) || pos < 0) return false;
+            if (!double.TryParse(words[3], NumberStyles.Float, CultureInfo.InvariantCulture, out length) || length <= 0) return false;
+            at = bar * 16 + pos;
+            return true;
         }
 
         // easy / normal / hard（大文字小文字は問わない）
@@ -106,7 +135,7 @@ namespace Nolane
             var info = ReadInfo(text, name);
             var chart = new Chart
             {
-                Title = info.Title, Music = info.Music, Difficulty = info.Difficulty, Level = info.Level,
+                Title = info.Title, Artist = info.Artist, Music = info.Music, Difficulty = info.Difficulty, Level = info.Level,
                 Bpm = 150, Offset = 0, Length = length,
             };
             var rows = new List<(int lineNo, int bar, string[] slots)>();
@@ -127,8 +156,13 @@ namespace Nolane
                 switch (words[0])
                 {
                     case "title":
+                    case "artist":
                     case "music":
                         if (words.Length < 2) throw Error(lineNo, $"{words[0]} のあとに名前を書きます");
+                        continue;
+                    case "preview":
+                        if (words.Length != 4 || !TryParsePreview(words, out _, out _))
+                            throw Error(lineNo, "preview は「preview 小節 16分の位置 長さ」で書きます（長さは正の数）");
                         continue;
                     case "difficulty":
                         if (words.Length != 2 || !TryParseDifficulty(words[1], out _))

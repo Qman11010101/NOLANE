@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import {
   TPB, parseChart, serializeChart, findOverlaps, newChartText, buildLayout, parseItemLine, formatItem,
-  laneSpec, isSupportedDivision, buildScrolls, parseLevel,
+  laneSpec, isSupportedDivision, buildScrolls, parseLevel, previewSeconds, ChartError,
 } from '../public/chart.js';
 import { parseLanes } from '../public/common.js';
 
@@ -373,6 +373,63 @@ test('新しい譜面の雛形に難易度とレベルを書ける', () => {
   assert.equal(chart.difficulty, 'easy');
   assert.equal(chart.level, 3);
   assert.match(newChartText({ title: 'テスト', music: 'Test', difficulty: 'easy', level: 3 }), /\ndifficulty easy\nlevel 3\.0\n/);
+});
+
+test('アーティスト名を読み書きできる', () => {
+  const source = newChart();
+  const chart = parseChart(source);
+  assert.equal(chart.artist, null);
+  chart.artist = 'テスト アーティスト';
+  const text = serializeChart(chart);
+  assert.deepEqual(lineDiff(source, text), { removed: [], added: ['artist テスト アーティスト'] });
+  const again = parseChart(text);
+  assert.equal(again.artist, 'テスト アーティスト');
+  again.artist = null;
+  assert.doesNotMatch(serializeChart(again), /artist/);
+  assert.throws(() => parseChart(source.replace('bpm', 'artist\nbpm')), /artist のあとに名前を書きます/);
+});
+
+test('プレビュー区間を読み書きでき、変えていなければ元の行のまま残す', () => {
+  const source = newChart().replace('bpm', 'preview  8 0 128  # サビ\nbpm');
+  const chart = parseChart(source);
+  assert.deepEqual(chart.preview, { tick: 8 * TPB, len: 8 * TPB });
+  assert.equal(serializeChart(chart), source);
+  chart.preview = { tick: 16.5 * TPB, len: 4 * TPB };
+  assert.deepEqual(lineDiff(source, serializeChart(chart)), { removed: ['preview  8 0 128  # サビ'], added: ['preview 16 8 64'] });
+  chart.preview = null;
+  assert.doesNotMatch(serializeChart(chart), /preview/);
+
+  const plain = parseChart(newChart());
+  plain.preview = { tick: 2 * TPB, len: 2 * TPB };
+  assert.match(serializeChart(plain), /^preview 2 0 32$/m);
+});
+
+test('プレビューの書き方の誤りを知らせる', () => {
+  for (const line of ['preview 1 0', 'preview -1 0 16', 'preview 1 -1 16', 'preview 1 0 0', 'preview a 0 16']) {
+    assert.throws(() => parseChart(newChart().replace('bpm', `${line}\nbpm`)), ChartError, line);
+  }
+});
+
+test('プレビュー区間の秒はゲームと同じ決め方にする', () => {
+  // bpm 120 なら1小節 2 秒
+  const chart = parseChart(newChart().replace(/bpm .*/, 'bpm 120').replace(/offset .*/, 'offset 1'));
+  assert.deepEqual(previewSeconds(chart, 100), { start: 1, end: 33 });
+  chart.preview = { tick: 2 * TPB, len: TPB };
+  assert.deepEqual(previewSeconds(chart, 100), { start: 5, end: 7 });
+  // 曲の終わりで切る
+  assert.deepEqual(previewSeconds(chart, 6), { start: 5, end: 6 });
+  // 曲の外なら頭から
+  assert.deepEqual(previewSeconds(chart, 5), { start: 0, end: 2 });
+  // 短すぎる区間は 1 秒まで延ばす
+  chart.preview = { tick: 2 * TPB, len: TPB / 16 };
+  assert.deepEqual(previewSeconds(chart, 100), { start: 5, end: 6 });
+});
+
+test('新しい譜面の雛形に同じ曲のアーティスト名とプレビューを書ける', () => {
+  const chart = parseChart(newChartText({ title: 'テスト', artist: '誰か', music: 'Test', preview: '8 0 128' }));
+  assert.equal(chart.artist, '誰か');
+  assert.deepEqual(chart.preview, { tick: 8 * TPB, len: 8 * TPB });
+  assert.doesNotMatch(newChart(), /artist|preview/);
 });
 
 test('難易度とレベルはタブで区切っても読める（ChartLoader.ReadInfo と同じ）', () => {

@@ -14,13 +14,18 @@ export { applyEase, buildScrolls } from './layout.js';
 
 const ITEM = /^(d-\d+(?:-\d+)?|a-\d+)(?:h(\d+)|(p))?(?:x(\d+))?$/;
 // 曲の情報の行（値は行の残り全部）
-const SONG_KEYS = ['title', 'music'];
+const SONG_KEYS = ['title', 'artist', 'music'];
 // 譜面の難易度とレベルの行。値は1語
 const RANK_KEYS = ['difficulty', 'level'];
 const parseRank = { difficulty: parseDifficulty, level: parseLevel };
 const formatRank = { difficulty: (d) => d, level: formatLevel };
 // 設定の行（新しい項目はこれらの最後の行のあとに足す）
-const HEADER_TYPES = [...SONG_KEYS, ...RANK_KEYS, 'bpm', 'offset'];
+const HEADER_TYPES = [...SONG_KEYS, ...RANK_KEYS, 'preview', 'bpm', 'offset'];
+
+// preview がない譜面のプレビュー区間（ChartLoader と同じ。小節 0 の頭から16小節）
+export const DEFAULT_PREVIEW = { tick: 0, len: 16 * TPB };
+// これより短い区間はゲームがここまで延ばす（秒）
+const MIN_PREVIEW_SEC = 1;
 
 // 項目の種類と、譜面オブジェクトでの置き場所
 export const ITEM_KINDS = { speed: 'speeds', lane: 'lanes', group: 'groups', motion: 'motions' };
@@ -31,6 +36,15 @@ export function tickToSec(chart, tick) {
 
 export function secToTick(chart, sec) {
   return ((sec - chart.offset) * chart.bpm * TPB) / 240;
+}
+
+// ゲームが実際にループする区間（秒）。NolaneGame.BeginPreview と同じ
+export function previewSeconds(chart, duration) {
+  const { tick, len } = chart.preview ?? DEFAULT_PREVIEW;
+  let start = tickToSec(chart, tick);
+  if (start < 0 || start + MIN_PREVIEW_SEC > duration) start = 0;
+  const length = Math.max((len / TPB) * (240 / chart.bpm), MIN_PREVIEW_SEC);
+  return { start, end: start + Math.min(length, duration - start) };
 }
 
 function stripComment(line) {
@@ -152,6 +166,7 @@ const timeWords = (tick) => {
   return `${bar} ${formatNumber(((tick - bar * TPB) / TPB) * 16)}`;
 };
 const lenWords = (len) => formatNumber((len / TPB) * 16);
+const formatPreview = (preview) => `preview ${timeWords(preview.tick)} ${lenWords(preview.len)}`;
 
 export function formatItem(kind, item) {
   switch (kind) {
@@ -198,7 +213,7 @@ export function parseChart(text) {
   if (finalNewline) lines.pop();
 
   const chart = {
-    title: null, music: null, difficulty: null, level: null, bpm: DEFAULT_BPM, offset: DEFAULT_OFFSET,
+    title: null, artist: null, music: null, difficulty: null, level: null, preview: null, bpm: DEFAULT_BPM, offset: DEFAULT_OFFSET,
     notes: [], speeds: [], lanes: [], groups: [], motions: [], entries: [], eol, finalNewline,
   };
   const noteLines = [];
@@ -223,6 +238,14 @@ export function parseChart(text) {
       const value = parseRank[words[0]](words.length === 2 ? words[1] : '', lineNo);
       chart[words[0]] = value;
       chart.entries.push({ type: words[0], text: raw, value });
+      return;
+    }
+    if (words[0] === 'preview') {
+      const usage = 'preview は「preview 小節 16分の位置 長さ」で書きます（長さは正の数）';
+      if (words.length !== 4) throw new ChartError(lineNo, usage);
+      if (parseNumber(words[1], lineNo) < 0 || parseNumber(words[2], lineNo) < 0 || parseNumber(words[3], lineNo) <= 0) throw new ChartError(lineNo, usage);
+      chart.preview = { tick: toTick(words[1], words[2], lineNo), len: toLen(words[3], lineNo) };
+      chart.entries.push({ type: 'preview', text: raw, sig: formatPreview(chart.preview) });
       return;
     }
     if (words[0] === 'bpm') {
@@ -397,6 +420,7 @@ export function serializeChart(chart) {
   const extraHeader = [];
   for (const key of SONG_KEYS) if (!chart.entries.some((e) => e.type === key) && chart[key]) extraHeader.push(`${key} ${chart[key]}`);
   for (const key of RANK_KEYS) if (!chart.entries.some((e) => e.type === key) && chart[key] != null) extraHeader.push(`${key} ${formatRank[key](chart[key])}`);
+  if (!chart.entries.some((e) => e.type === 'preview') && chart.preview) extraHeader.push(formatPreview(chart.preview));
   if (!chart.entries.some((e) => e.type === 'bpm') && chart.bpm !== DEFAULT_BPM) extraHeader.push(`bpm ${formatNumber(chart.bpm)}`);
   if (!chart.entries.some((e) => e.type === 'offset') && chart.offset !== DEFAULT_OFFSET) extraHeader.push(`offset ${formatNumber(chart.offset)}`);
   // 足りない設定の行は、今ある設定の行のすぐあとに足す
@@ -419,9 +443,13 @@ export function serializeChart(chart) {
         out.push(e.text);
         break;
       case 'title':
+      case 'artist':
       case 'music':
         if (chart[e.type] === e.value) out.push(e.text);
         else if (chart[e.type]) out.push(`${e.type} ${chart[e.type]}`);
+        break;
+      case 'preview':
+        if (chart.preview) out.push(formatPreview(chart.preview) === e.sig ? e.text : formatPreview(chart.preview));
         break;
       case 'difficulty':
       case 'level':
@@ -475,16 +503,19 @@ export function rebase(chart, text) {
 }
 
 // 新しい譜面の雛形（標準の4レーン d-1..d-4）
-export function newChartText({ title, music, difficulty = null, level = null, bpm = DEFAULT_BPM, offset = DEFAULT_OFFSET }) {
+// artist と preview（preview 行の値のまま）は同じ曲の譜面から引き継ぐ
+export function newChartText({ title, artist = null, music, difficulty = null, level = null, preview = null, bpm = DEFAULT_BPM, offset = DEFAULT_OFFSET }) {
   return [
     `# NOLANE 譜面: ${title}`,
     '#',
     '# 書式は Docs/ChartFormat.md',
     '',
     `title ${title}`,
+    ...(artist ? [`artist ${artist}`] : []),
     `music ${music}`,
     ...(difficulty ? [`difficulty ${difficulty}`] : []),
     ...(level != null ? [`level ${formatLevel(level)}`] : []),
+    ...(preview ? [`preview ${preview}`] : []),
     `bpm ${formatNumber(bpm)}`,
     `offset ${formatNumber(offset)}`,
     '',
