@@ -2,6 +2,7 @@
 // デスクトップアプリ（main.mjs）が startServer で動かす。開発用に単体でも動かせる。
 //   node server.mjs [--port 5174] [--resources <Assets/Resources のパス>] [--no-open]
 // 譜面は <resources>/Charts/*.txt、曲は譜面の music 行が指す <resources>/Music/<名前>.wav などを使う。
+// ジャケットは音声と同じ名前の <resources>/Jackets/<名前>.png など。
 // 上書き保存の前に元のファイルを backups/ に残す。
 
 import { createServer } from 'node:http';
@@ -16,13 +17,15 @@ import { DEFAULT_DIFFICULTY, parseDifficulty, parseLevel } from './public/common
 const here = dirname(fileURLToPath(import.meta.url));
 const publicDir = join(here, 'public');
 // setFolders で決まる
-let resources, chartDir, musicDir, backupDir;
+let resources, chartDir, musicDir, jacketDir, backupDir;
 const BackupsPerChart = 30;
 // 自動保存では、前のバックアップからこれだけ経っていなければバックアップを残さない
 const AutoBackupIntervalMs = 5 * 60 * 1000;
 const MaxMusicBytes = 500 * 1024 * 1024;
+const MaxJacketBytes = 50 * 1024 * 1024;
 
 const MusicExtensions = ['.wav', '.ogg', '.mp3'];
+const JacketExtensions = ['.png', '.jpg', '.jpeg'];
 const MimeTypes = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -31,6 +34,9 @@ const MimeTypes = {
   '.wav': 'audio/wav',
   '.ogg': 'audio/ogg',
   '.mp3': 'audio/mpeg',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
 };
 
 // 譜面名はファイル名の拡張子なしの部分。パスを含む名前は受け付けない
@@ -57,6 +63,24 @@ async function findMusic(name) {
     if (await exists(path)) return path;
   }
   return null;
+}
+
+async function findJacket(name) {
+  for (const ext of JacketExtensions) {
+    const path = join(jacketDir, name + ext);
+    if (await exists(path)) return path;
+  }
+  return null;
+}
+
+// ゲームは拡張子なしの名前で読むので、1曲に画像は1つだけ置く。.meta も一緒に消す
+async function removeJackets(name, keep = null) {
+  for (const ext of JacketExtensions) {
+    if (ext === keep) continue;
+    const path = join(jacketDir, name + ext);
+    await unlink(path).catch(() => {});
+    await unlink(`${path}.meta`).catch(() => {});
+  }
 }
 
 // 譜面の title / artist / music / difficulty / level / preview 行（ChartLoader.ReadInfo と同じ読み方。読めない難易度・レベルは書いていない扱い）
@@ -92,20 +116,20 @@ async function listMusic() {
   return [...new Set(files.filter((f) => MusicExtensions.includes(extname(f).toLowerCase())).map((f) => f.slice(0, -extname(f).length)))].sort();
 }
 
-// 送られてきた音声を一時ファイルに書いてから置く
-async function receiveFile(req, path) {
+// 送られてきたファイルを一時ファイルに書いてから置く
+async function receiveFile(req, path, kind, maxBytes) {
   const temp = `${path}.${process.pid}.tmp`;
   const out = createWriteStream(temp);
   let size = 0;
   try {
     for await (const chunk of req) {
       size += chunk.length;
-      if (size > MaxMusicBytes) throw new HttpError(413, '音声ファイルが大きすぎます（500MB まで）');
+      if (size > maxBytes) throw new HttpError(413, `${kind}ファイルが大きすぎます（${maxBytes / 1024 / 1024}MB まで）`);
       if (!out.write(chunk)) await once(out, 'drain');
     }
     out.end();
     await once(out, 'finish');
-    if (size === 0) throw new HttpError(400, '音声ファイルが空です');
+    if (size === 0) throw new HttpError(400, `${kind}ファイルが空です`);
     await rename(temp, path);
   } catch (err) {
     out.destroy();
@@ -240,7 +264,7 @@ async function handleApi(req, res, url) {
       if (!MusicExtensions.includes(ext)) throw new HttpError(400, `音声は ${MusicExtensions.join(' ')} のどれかにしてください`);
       if (await findMusic(name)) throw new HttpError(409, `Music/${name} の音声はすでにあります`);
       await mkdir(musicDir, { recursive: true });
-      await receiveFile(req, join(musicDir, name + ext));
+      await receiveFile(req, join(musicDir, name + ext), '音声', MaxMusicBytes);
       return send(res, 200, { saved: name + ext });
     }
     case 'GET /api/music': {
@@ -248,6 +272,27 @@ async function handleApi(req, res, url) {
       const path = await findMusic(name);
       if (!path) throw new HttpError(404, `Music/${name} の音声ファイルがありません`);
       return sendFile(req, res, path);
+    }
+    case 'GET /api/jacket': {
+      if (!validName(name)) throw new HttpError(400, '曲名が不正です');
+      const path = await findJacket(name);
+      if (!path) throw new HttpError(404, `Jackets/${name} の画像がありません`);
+      return sendFile(req, res, path);
+    }
+    case 'PUT /api/jacket': {
+      // ジャケットを Jackets/<name><ext> に置く。すでにあれば置き換える
+      const ext = (url.searchParams.get('ext') ?? '').toLowerCase();
+      if (!validName(name)) throw new HttpError(400, '曲名に使えるのは英数字と - _ . と空白です');
+      if (!JacketExtensions.includes(ext)) throw new HttpError(400, `画像は ${JacketExtensions.join(' ')} のどれかにしてください`);
+      await mkdir(jacketDir, { recursive: true });
+      await receiveFile(req, join(jacketDir, name + ext), '画像', MaxJacketBytes);
+      await removeJackets(name, ext);
+      return send(res, 200, { saved: name + ext });
+    }
+    case 'DELETE /api/jacket': {
+      if (!validName(name)) throw new HttpError(400, '曲名が不正です');
+      await removeJackets(name);
+      return send(res, 200, {});
     }
   }
   throw new HttpError(404, 'not found');
@@ -275,6 +320,7 @@ export function setFolders(folders) {
   resources = resolve(folders.resources);
   chartDir = join(resources, 'Charts');
   musicDir = join(resources, 'Music');
+  jacketDir = join(resources, 'Jackets');
   backupDir = resolve(folders.backups);
   if (server.listening) watchCharts();
 }
@@ -290,6 +336,13 @@ export function startServer(port, folders) {
       done(server.address().port);
     });
   });
+}
+
+export function stopServer() {
+  chartWatcher?.close();
+  chartWatcher = null;
+  server.closeAllConnections();
+  return new Promise((done) => server.close(done));
 }
 
 async function runCommandLine() {

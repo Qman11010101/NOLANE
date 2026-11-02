@@ -11,6 +11,7 @@ namespace Nolane
         // Resources の中の譜面と音声のフォルダ。譜面はすべて曲選択に並ぶ（同じ音声を指す譜面は1曲の難易度違いとしてまとめる）
         private const string ChartFolder = "Charts";
         private const string MusicFolder = "Music";
+        private const string JacketFolder = "Jackets";
         private const string SongPref = "nolane.song";
         private const double LeadIn = 2.0;
         // 中断から続けるときのカウントダウン（秒）
@@ -109,6 +110,9 @@ namespace Nolane
             public string Artist;
             public string Music;
             public readonly ChartFile[] Charts = new ChartFile[ChartLevel.DifficultyCount];
+            // 選ばれたときに読み込む。ジャケットのない曲は null のまま
+            public Texture2D Jacket;
+            public bool JacketLoaded;
 
             public ChartFile this[Difficulty d] => Charts[(int)d];
 
@@ -292,6 +296,16 @@ namespace Nolane
             if (_clip.loadState == AudioDataLoadState.Unloaded)
                 _clip.LoadAudioData();
             return true;
+        }
+
+        private Texture2D JacketOf(Song song)
+        {
+            if (!song.JacketLoaded)
+            {
+                song.JacketLoaded = true;
+                song.Jacket = Resources.Load<Texture2D>($"{JacketFolder}/{song.Music}");
+            }
+            return song.Jacket;
         }
 
         private void MoveSong(int delta)
@@ -1181,11 +1195,33 @@ namespace Nolane
         }
 
         private const int SongRows = 7;
+        // ジャケットは曲の一覧の左に、一覧と同じ高さで出す（合わせて画面の中央に寄せる）
+        private const float JacketSize = SongRows * 70 - 10;
+        private const float JacketX = 155;
+        private const float SongListX = JacketX + JacketSize + 30;
+
+        private void DrawJacket(Song song)
+        {
+            var frame = new Rect(JacketX, 250, JacketSize, JacketSize);
+            GUI.color = new Color(1, 1, 1, 0.08f);
+            GUI.DrawTexture(frame, Texture2D.whiteTexture);
+            GUI.color = Color.white;
+            var jacket = JacketOf(song);
+            // 正方形でない画像も切らずに全体を見せる
+            if (jacket != null) GUI.DrawTexture(frame, jacket, ScaleMode.ScaleToFit);
+            else
+            {
+                GUI.color = new Color(1, 1, 1, 0.3f);
+                GUI.Label(frame, "NO IMAGE", _small.Center());
+                GUI.color = Color.white;
+            }
+        }
 
         private void DrawTitle()
         {
             GUI.color = Color.white;
             GUI.Label(new Rect(0, 90, 1920, 120), "NOLANE", _big);
+            DrawJacket(_songs[_songIndex]);
 
             // 選んでいる曲を中心に前後の曲を並べる。右に難易度ごとのレベル
             int first = Mathf.Clamp(_songIndex - SongRows / 2, 0, Mathf.Max(0, _songs.Count - SongRows));
@@ -1197,7 +1233,7 @@ namespace Nolane
             for (int i = first; i < Mathf.Min(_songs.Count, first + SongRows); i++)
             {
                 var song = _songs[i];
-                var r = new Rect(410, 250 + (i - first) * 70, 1100, 60);
+                var r = new Rect(SongListX, 250 + (i - first) * 70, 1100, 60);
                 bool selected = i == _songIndex;
                 if (selected)
                 {

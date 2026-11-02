@@ -741,6 +741,7 @@ function updatePanels() {
   $('title').placeholder = state.name ?? '';
   if (document.activeElement !== $('artist')) $('artist').value = chart?.artist ?? '';
   updateSongPreviewPanel();
+  if (jacketMusic !== musicOf()) loadJacket();
   $('difficulty').value = chart?.difficulty ?? DEFAULT_DIFFICULTY;
   if (document.activeElement !== $('level')) $('level').value = chart?.level != null ? formatLevel(chart.level) : '';
   $('difficulty-info').textContent = chart ? difficultyInfo(chart) : '';
@@ -1782,6 +1783,58 @@ async function fetchMusicList() {
   const res = await fetch('/api/musics');
   return (await res.json()).music;
 }
+
+// 表示しているジャケットの曲。ジャケットは譜面の行ではなく音声と同じ名前のファイルなので、選んだらすぐ置く
+let jacketMusic;
+
+function showJacket(found) {
+  $('jacket-image').hidden = !found;
+  $('jacket-empty').hidden = found;
+  $('jacket-remove').disabled = !found;
+}
+
+function loadJacket() {
+  jacketMusic = musicOf();
+  $('jacket-error').textContent = '';
+  $('jacket-choose').disabled = !jacketMusic;
+  if (!jacketMusic) {
+    $('jacket-image').removeAttribute('src');
+    return showJacket(false);
+  }
+  // 同じ名前のまま置き換えても読み直すように、毎回別の URL にする
+  $('jacket-image').src = `/api/jacket?name=${encodeURIComponent(jacketMusic)}&v=${Date.now()}`;
+}
+
+$('jacket-image').addEventListener('load', () => showJacket(true));
+$('jacket-image').addEventListener('error', () => showJacket(false));
+$('jacket-choose').addEventListener('click', () => $('jacket-file').click());
+
+$('jacket-file').addEventListener('change', async () => {
+  const file = $('jacket-file').files[0];
+  $('jacket-file').value = '';
+  if (!file) return;
+  const music = musicOf();
+  const fail = (message) => ($('jacket-error').textContent = message);
+  try {
+    // 読めない画像は Unity でも読めないので、取り込む前に断る
+    (await createImageBitmap(file)).close();
+  } catch {
+    return fail(`${file.name} を画像として読めません`);
+  }
+  const ext = file.name.slice(file.name.lastIndexOf('.')).toLowerCase();
+  const res = await fetch(`/api/jacket?name=${encodeURIComponent(music)}&ext=${encodeURIComponent(ext)}`, { method: 'PUT', body: file }).catch(() => null);
+  if (!res) return fail('サーバーに届きません');
+  if (!res.ok) return fail((await res.json()).error);
+  if (music === musicOf()) loadJacket();
+});
+
+$('jacket-remove').addEventListener('click', async () => {
+  const music = musicOf();
+  if (!confirm(`${music} のジャケット画像を消しますか？（同じ音声の譜面すべてに共通）`)) return;
+  const res = await fetch(`/api/jacket?name=${encodeURIComponent(music)}`, { method: 'DELETE' }).catch(() => null);
+  if (!res?.ok) return ($('jacket-error').textContent = '画像を消せませんでした');
+  if (music === musicOf()) loadJacket();
+});
 
 // 譜面の「音声」欄。今の music がないときもその名前を選べるように残す
 async function fillMusicSelect() {

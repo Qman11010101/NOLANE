@@ -310,6 +310,16 @@
           <button id="song-preview-reset" title="preview 行を消す（小節 0 の頭から16小節）">既定に戻す</button>
           <button id="song-preview-loop" title="曲選択と同じようにループして聴く">▶ ループで試聴</button>
         </div>
+        <div class="row jacket-row">
+          <label>ジャケット</label>
+          <div id="jacket-frame" class="jacket-frame"><img id="jacket-image" alt="" hidden><span id="jacket-empty">未設定</span></div>
+        </div>
+        <input id="jacket-file" type="file" accept=".png,.jpg,.jpeg" hidden>
+        <div class="buttons">
+          <button id="jacket-choose" title="PC の画像（.png .jpg、50MB まで）を Assets/Resources/Jackets に取り込む。同じ音声の譜面すべてに共通">画像を選ぶ…</button>
+          <button id="jacket-remove" title="Assets/Resources/Jackets の画像を消す" disabled>外す</button>
+        </div>
+        <p class="note" id="jacket-error"></p>
       </section>
 
       <section>
