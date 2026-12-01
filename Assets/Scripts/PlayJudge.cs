@@ -64,6 +64,7 @@ namespace Nolane
         public event Action<JudgePoint> Judged;
 
         private readonly Chart _chart;
+        private readonly Queue<ComboGroup> _pendingComboGroups = new Queue<ComboGroup>();
         private int _firstUnresolved;
 
         public PlayJudge(Chart chart)
@@ -112,15 +113,20 @@ namespace Nolane
             foreach (var p in Points)
                 p.Weight = IsAnyLane(p.Lane) ? anyShare / any : dedicatedShare / dedicated;
 
-            // 判定時刻ごとのコンボグループ
-            var groups = new Dictionary<long, ComboGroup>();
+            // Points は譜面時刻順。同じミリ秒の点をまとめ、この順でコンボに反映する。
+            ComboGroup group = null;
+            long previousTimeMs = 0;
             foreach (var p in Points)
             {
-                long key = (long)Math.Round(p.Time * 1000);
-                if (!groups.TryGetValue(key, out var g))
-                    groups[key] = g = new ComboGroup();
-                g.Remaining++;
-                p.Group = g;
+                long timeMs = (long)Math.Round(p.Time * 1000);
+                if (group == null || timeMs != previousTimeMs)
+                {
+                    group = new ComboGroup();
+                    _pendingComboGroups.Enqueue(group);
+                    previousTimeMs = timeMs;
+                }
+                group.Remaining++;
+                p.Group = group;
             }
         }
 
@@ -245,12 +251,12 @@ namespace Nolane
             g.Remaining--;
             if (grade == Grade.Miss) g.HasMiss = true;
             else g.ComboSum += p.Combo;
-            if (g.Remaining == 0)
+            // 後のノーツを先に取っても、手前の時刻が確定するまでコンボだけ保留する。
+            while (_pendingComboGroups.Count > 0 && _pendingComboGroups.Peek().Remaining == 0)
             {
-                // 同じ判定時刻に MISS があれば、その時刻の成功分も加算しない
-                if (g.HasMiss) Combo = 0;
-                else Combo += g.ComboSum;
-                if (Combo > MaxCombo) MaxCombo = Combo;
+                var next = _pendingComboGroups.Dequeue();
+                Combo = next.HasMiss ? 0 : Combo + next.ComboSum;
+                MaxCombo = Math.Max(MaxCombo, Combo);
             }
 
             Judged?.Invoke(p);
