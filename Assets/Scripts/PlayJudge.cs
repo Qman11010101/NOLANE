@@ -195,8 +195,8 @@ namespace Nolane
                 {
                     double delta = now - p.Time;
                     bool sameTime = Math.Abs(p.Time - nearest.Time) < 0.0005;
-                    // 異なる時刻のノーツの巻き込みは PERFECT 以上の範囲に限定
-                    bool sweep = nearestGrade <= Grade.Perfect && Math.Abs(delta) <= PerfectWindow;
+                    // 異なる時刻のノーツは、両方が PERFECT+ の時間幅に入ったときだけ一緒に取る
+                    bool sweep = nearestGrade == Grade.PerfectPlus && Math.Abs(delta) <= PerfectPlusWindow;
                     if (sameTime || sweep)
                         // Pノーツは判定幅内で押せばタイミングによらず PERFECT+
                         Resolve(p, p.Note.Kind == NoteKind.PNote ? Grade.PerfectPlus : GradeOf(delta), delta);
