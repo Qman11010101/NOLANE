@@ -1,6 +1,7 @@
 # ゲーム（Windows の exe）と譜面エディタをビルドし、1つの zip にまとめてリリースに置く。
-#   - v で始まるタグ（例 v0.1.0）を push すると、そのタグのリリースを作って zip を添付する
-#   - Actions の画面から手で動かすと、zip を Artifacts に置くだけ（リリースは作らない）
+#   - Actions の画面で「Run workflow」を押し、version（例 v0.1.0）を入れると、そのタグとリリースを作って zip を添付する。
+#     version を空にすると、zip を Artifacts に置くだけ（リリースは作らない）
+#   - v で始まるタグ（例 v0.1.0）を push しても、そのタグのリリースを作る
 # 使う前に、リポジトリの Secrets に Unity のライセンスを登録しておく（Docs/Release.md）
 name: Release
 
@@ -8,6 +9,11 @@ on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      version:
+        description: リリースのバージョン（例 v0.1.0）。そのタグとリリースを今の main に作る。空なら zip を Artifacts に置くだけ
+        required: false
+        default: ''
 
 concurrency:
   group: release-${{ github.ref }}
@@ -147,8 +153,21 @@ jobs:
 
       - name: zip を作る
         id: zip
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [ "${GITHUB_REF_TYPE}" = tag ]; then version="${GITHUB_REF_NAME}"; else version="dev-${GITHUB_SHA::7}"; fi
+          if [ -n "$INPUT_VERSION" ]; then
+            version="$INPUT_VERSION"
+            echo "tag=$version" >> "$GITHUB_OUTPUT"
+          elif [ "${GITHUB_REF_TYPE}" = tag ]; then
+            version="${GITHUB_REF_NAME}"
+            echo "tag=$version" >> "$GITHUB_OUTPUT"
+          else
+            version="dev-${GITHUB_SHA::7}"
+          fi
+          case "$version" in
+            *[!A-Za-z0-9._-]*) echo "::error::version に使えない文字があります: $version"; exit 1 ;;
+          esac
           # 配らなくてよい Unity のデバッグ情報を除く
           rm -rf NOLANE/*_BurstDebugInformation_DoNotShip NOLANE/*_BackUpThisFolder_ButDontShipItWithYourGame
           cp .github/release/README.txt NOLANE/README.txt
@@ -163,9 +182,12 @@ jobs:
           path: ${{ steps.zip.outputs.name }}
           compression-level: 0
 
+      # タグがなければ、ビルドしたコミットに作る
       - name: リリースに置く
-        if: github.ref_type == 'tag'
+        if: steps.zip.outputs.tag != ''
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ steps.zip.outputs.tag }}
+          target_commitish: ${{ github.sha }}
           files: ${{ steps.zip.outputs.name }}
           generate_release_notes: true
