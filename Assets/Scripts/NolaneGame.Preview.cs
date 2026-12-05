@@ -66,7 +66,7 @@ namespace Nolane
             if (!_previewPlaying)
             {
                 // 音声が読めない曲は無音のまま（プレイしようとしたときに知らせる）
-                if (_clip == null || _clip.name != song.Music || _clip.loadState != AudioDataLoadState.Loaded) return;
+                if (ClipLoadState() != AudioDataLoadState.Loaded || _clip.name != song.Music) return;
                 BeginPreview(song);
             }
 

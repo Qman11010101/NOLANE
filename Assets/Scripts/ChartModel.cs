@@ -151,7 +151,7 @@ namespace Nolane
         public string Title;
         // 書いていなければ null
         public string Artist;
-        // Resources/Music の音声ファイル名
+        // Music フォルダ（Resources/Music か Songs/Music）の音声ファイル名（拡張子なし）
         public string Music;
         public Difficulty Difficulty = Difficulty.Normal;
         // ChartLevel の形（10 倍した整数、0 は未設定）

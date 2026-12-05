@@ -2838,7 +2838,7 @@ async function init() {
     return;
   }
   if (!charts.length) {
-    showBanner('Assets/Resources/Charts に譜面がありません。「新規」から作れます。');
+    showBanner('Charts フォルダに譜面がありません。「新規」から作れます。');
     updatePanels();
     return;
   }

@@ -8,7 +8,8 @@ namespace Nolane
     // 判定調整画面は NolaneGame.Calibration.cs、曲選択のプレビューは NolaneGame.Preview.cs
     public sealed partial class NolaneGame : MonoBehaviour
     {
-        // Resources の中の譜面と音声のフォルダ。譜面はすべて曲選択に並ぶ（同じ音声を指す譜面は1曲の難易度違いとしてまとめる）
+        // 譜面と音声とジャケットのフォルダ（Songs か Resources の中。NolaneGame.Songs.cs）。
+        // 譜面はすべて曲選択に並ぶ（同じ音声を指す譜面は1曲の難易度違いとしてまとめる）
         private const string ChartFolder = "Charts";
         private const string MusicFolder = "Music";
         private const string JacketFolder = "Jackets";
@@ -214,12 +215,10 @@ namespace Nolane
             _offsetMs = Mathf.Clamp(PlayerPrefs.GetInt(OffsetPref, 0), -MaxOffsetMs, MaxOffsetMs);
             _sfxVolume = Mathf.Clamp01(PlayerPrefs.GetFloat(SfxPref, _sfxVolume));
 
-            var files = new List<ChartFile>();
-            foreach (var asset in Resources.LoadAll<TextAsset>(ChartFolder))
-                files.Add(new ChartFile { Name = asset.name, Text = asset.text, Info = ChartLoader.ReadInfo(asset.text, asset.name) });
+            var files = LoadChartFiles();
             if (files.Count == 0)
             {
-                _error = $"Resources/{ChartFolder} に譜面がありません";
+                _error = $"{ChartPlace} に譜面がありません";
                 _phase = Phase.Error;
                 return;
             }
@@ -277,7 +276,7 @@ namespace Nolane
             StopPreview();
             if (!AcquireClip(chart.Info.Music))
             {
-                _notice = $"Resources/{MusicFolder}/{chart.Info.Music} の音声が見つかりません";
+                _notice = $"{MusicPlace} に {chart.Info.Music} の音声が見つかりません";
                 return;
             }
             _playing = chart;
@@ -286,24 +285,12 @@ namespace Nolane
             _phase = Phase.Loading;
         }
 
-        // 曲の音声を _clip に読み込み始める（前の曲の音声は解放する）。見つからなければ false
-        private bool AcquireClip(string music)
-        {
-            var clip = Resources.Load<AudioClip>($"{MusicFolder}/{music}");
-            if (clip == null) return false;
-            if (_clip != null && _clip != clip) Resources.UnloadAsset(_clip);
-            _clip = clip;
-            if (_clip.loadState == AudioDataLoadState.Unloaded)
-                _clip.LoadAudioData();
-            return true;
-        }
-
         private Texture2D JacketOf(Song song)
         {
             if (!song.JacketLoaded)
             {
                 song.JacketLoaded = true;
-                song.Jacket = Resources.Load<Texture2D>($"{JacketFolder}/{song.Music}");
+                song.Jacket = LoadJacket(song.Music);
             }
             return song.Jacket;
         }
@@ -400,6 +387,8 @@ namespace Nolane
             if (_camera != null) _camera.targetTexture = null;
             if (_frame != null) Destroy(_frame);
             if (_backdrop != null) Destroy(_backdrop);
+            _clipRequest?.Dispose();
+            _clipRequest = null;
         }
 
         private static Sprite CreateWhiteSprite()
@@ -552,8 +541,9 @@ namespace Nolane
             switch (_phase)
             {
                 case Phase.Loading:
-                    if (_clip.loadState == AudioDataLoadState.Loaded) StartPlay();
-                    else if (_clip.loadState == AudioDataLoadState.Failed)
+                    var loadState = ClipLoadState();
+                    if (loadState == AudioDataLoadState.Loaded) StartPlay();
+                    else if (loadState == AudioDataLoadState.Failed)
                     {
                         _notice = $"{_playing.Info.Music} の音声を読み込めませんでした";
                         _phase = Phase.Title;
