@@ -40,16 +40,11 @@ NOLANE/
 
 ## リリースする
 
-`v` で始まるタグを push する。
+GitHub の Actions → 「Release」→「Run workflow」で、version に `v0.1.0` のように入れて実行する。
+ゲームと譜面エディタのビルドが終わると、main の今のコミットにそのタグとリリースができて `NOLANE-v0.1.0-win64.zip` が添付される。リリースノートはコミットから自動で作る。
 
-```
-git tag v0.1.0
-git push origin v0.1.0
-```
-
-ゲームと譜面エディタのビルドが終わると、そのタグのリリースができて `NOLANE-v0.1.0-win64.zip` が添付される。リリースノートはコミットから自動で作る。
-
-Actions の画面で「Release」を選び「Run workflow」で動かすと、リリースは作らず、zip を実行結果の Artifacts に置く（試しにビルドするとき）。
+- version を空にして実行すると、リリースは作らず、zip を実行結果の Artifacts に置く（試しにビルドするとき）
+- `v` で始まるタグを push しても（`git tag v0.1.0 && git push origin v0.1.0`）、そのタグのリリースを作る
 
 ## メモ
 
