@@ -1,0 +1,171 @@
+# ゲーム（Windows の exe）と譜面エディタをビルドし、1つの zip にまとめてリリースに置く。
+#   - v で始まるタグ（例 v0.1.0）を push すると、そのタグのリリースを作って zip を添付する
+#   - Actions の画面から手で動かすと、zip を Artifacts に置くだけ（リリースは作らない）
+# 使う前に、リポジトリの Secrets に Unity のライセンスを登録しておく（Docs/Release.md）
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  game:
+    name: ゲームをビルド
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Unity のライセンスが登録されているか確かめる
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        run: |
+          if [ -z "$UNITY_EMAIL" ] || [ -z "$UNITY_PASSWORD" ] || { [ -z "$UNITY_LICENSE" ] && [ -z "$UNITY_SERIAL" ]; }; then
+            echo "::error::Secrets に UNITY_EMAIL・UNITY_PASSWORD と、UNITY_LICENSE（Personal）か UNITY_SERIAL（Pro）を登録してください。手順は Docs/Release.md"
+            exit 1
+          fi
+
+      # Unity のイメージは大きいので、使わないツールを消して場所を空ける
+      - name: ディスクを空ける
+        uses: jlumbroso/free-disk-space@v1.3.1
+        with:
+          tool-cache: false
+          android: true
+          dotnet: true
+          haskell: true
+          large-packages: false
+          docker-images: true
+          swap-storage: false
+
+      - uses: actions/checkout@v4
+
+      # LFS は Assets の中だけ取る（ルートの作業用の音声などは要らない）
+      - name: Assets の LFS ファイルを取る
+        run: git lfs pull --include="Assets/**"
+
+      # 曲（譜面・音声・ジャケット）はゲームに埋め込まず、exe の隣の Songs に置く。
+      # ゲームは起動時に Songs から読むので、同梱の譜面エディタで書き換えた譜面がそのまま遊べる
+      - name: 曲を Songs に移す
+        run: |
+          mkdir -p songs
+          for d in Charts Music Jackets; do
+            if [ -d "Assets/Resources/$d" ]; then
+              cp -r "Assets/Resources/$d" songs/
+              rm -rf "Assets/Resources/$d" "Assets/Resources/$d.meta"
+            fi
+          done
+          find songs -name '*.meta' -delete
+          ls -R songs
+
+      - uses: actions/cache@v4
+        with:
+          path: Library
+          key: Library-StandaloneWindows64-${{ hashFiles('Packages/packages-lock.json', 'ProjectSettings/ProjectVersion.txt') }}
+          restore-keys: Library-StandaloneWindows64-
+
+      - uses: game-ci/unity-builder@v4
+        env:
+          UNITY_LICENSE: ${{ secrets.UNITY_LICENSE }}
+          UNITY_SERIAL: ${{ secrets.UNITY_SERIAL }}
+          UNITY_EMAIL: ${{ secrets.UNITY_EMAIL }}
+          UNITY_PASSWORD: ${{ secrets.UNITY_PASSWORD }}
+        with:
+          targetPlatform: StandaloneWindows64
+          buildName: NOLANE
+          versioning: None
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: game
+          path: build/StandaloneWindows64
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: songs
+          path: songs
+          if-no-files-found: error
+
+  editor:
+    name: 譜面エディタをビルド
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ChartEditor
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ChartEditor/package-lock.json
+
+      - run: npm ci
+      - run: npm test
+
+      # インストーラーではなく、展開してそのまま動くフォルダを作る
+      - name: ビルド
+        run: npx electron-builder --win dir --publish never
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: editor
+          path: ChartEditor/dist/win-unpacked
+          if-no-files-found: error
+
+  package:
+    name: zip にまとめる
+    needs: [game, editor]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: game
+          path: NOLANE
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: songs
+          path: NOLANE/Songs
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: editor
+          path: NOLANE/ChartEditor
+
+      - name: zip を作る
+        id: zip
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = tag ]; then version="${GITHUB_REF_NAME}"; else version="dev-${GITHUB_SHA::7}"; fi
+          # 配らなくてよい Unity のデバッグ情報を除く
+          rm -rf NOLANE/*_BurstDebugInformation_DoNotShip NOLANE/*_BackUpThisFolder_ButDontShipItWithYourGame
+          cp .github/release/README.txt NOLANE/README.txt
+          name="NOLANE-${version}-win64.zip"
+          zip -r -9 "$name" NOLANE
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+          ls -la "$name"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.zip.outputs.name }}
+          path: ${{ steps.zip.outputs.name }}
+          compression-level: 0
+
+      - name: リリースに置く
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ${{ steps.zip.outputs.name }}
+          generate_release_notes: true

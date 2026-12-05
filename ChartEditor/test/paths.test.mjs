@@ -34,3 +34,15 @@ test('バックアップはプロジェクトの ChartEditor に置き、なけ�
   writeFileSync(join(project, 'ChartEditor', 'server.mjs'), '');
   assert.equal(backupsFor(resources, 'other'), join(project, 'ChartEditor', 'backups'));
 });
+
+test('リリースしたゲームでは、エディタの場所から親へたどってゲームの Songs を見つける', () => {
+  const game = join(root, 'Release');
+  const songs = join(game, 'Songs');
+  const editorDir = join(game, 'ChartEditor');
+  mkdirSync(join(songs, 'Charts'), { recursive: true });
+  mkdirSync(editorDir, { recursive: true });
+  assert.equal(findResources([editorDir]), songs);
+  assert.equal(resourcesIn(game), songs);
+  assert.equal(resourcesIn(songs), songs);
+  assert.equal(backupsFor(songs, 'other'), 'other');
+});
